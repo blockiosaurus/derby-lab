@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#22223b" />
+    <title>Derby Lab</title>
+  </head>
+  <body>
+    <div id="app" class="mode-garage">
+      <canvas id="view"></canvas>
+
+      <header id="topbar">
+        <div class="brand"><span class="flag">🏁</span> Derby Lab</div>
+        <div id="weightMeter" class="meter" aria-live="polite">
+          <div class="meter-bar"><div class="meter-fill"></div></div>
+          <div class="meter-text"></div>
+        </div>
+        <button id="raceBtn" class="btn btn-go">Race!</button>
+      </header>
+
+      <aside id="panel">
+        <nav id="tabs" role="tablist"></nav>
+        <section id="tabBody"></section>
+      </aside>
+
+      <div id="xrayToggle" class="chip-toggle"></div>
+
+      <div id="hud" hidden>
+        <div id="countdown"></div>
+        <div id="hudTop">
+          <div id="timer">0.000 s</div>
+          <div id="speedo"></div>
+        </div>
+        <ol id="board"></ol>
+        <button id="skipBtn" class="btn btn-small">Skip</button>
+      </div>
+
+      <div id="results" class="modal" hidden></div>
+      <div id="welcome" class="modal" hidden></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

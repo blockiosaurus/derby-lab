@@ -1,0 +1,55 @@
+import { CarDesign, defaultDesign, SHAPES, SLOT_COUNT } from './car';
+import { LocalRuleId, LOCAL_RULES } from './rules';
+
+// Everything is stored only in this browser (localStorage). Nothing leaves the device.
+const KEY_DESIGN = 'derbylab.design.v1';
+const KEY_RULES = 'derbylab.rules.v1';
+const KEY_EXPERT = 'derbylab.expert.v1';
+
+function read<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function write(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Private browsing or storage full: the app still works, it just won't remember.
+  }
+}
+
+export function loadDesign(): CarDesign | null {
+  const d = read<Partial<CarDesign>>(KEY_DESIGN);
+  if (!d) return null;
+  const merged = { ...defaultDesign(), ...d };
+  if (!(merged.shape in SHAPES)) merged.shape = 'wedge';
+  if (!Array.isArray(merged.weights) || merged.weights.length !== SLOT_COUNT) merged.weights = defaultDesign().weights;
+  return merged;
+}
+
+export function saveDesign(d: CarDesign) {
+  write(KEY_DESIGN, d);
+}
+
+export function loadRules(): Set<LocalRuleId> {
+  const ids = read<string[]>(KEY_RULES) ?? [];
+  const valid = new Set(LOCAL_RULES.map((r) => r.id as string));
+  return new Set(ids.filter((id) => valid.has(id)) as LocalRuleId[]);
+}
+
+export function saveRules(rules: Set<LocalRuleId>) {
+  write(KEY_RULES, [...rules]);
+}
+
+export function loadExpert(): boolean {
+  return read<boolean>(KEY_EXPERT) ?? false;
+}
+
+export function saveExpert(on: boolean) {
+  write(KEY_EXPERT, on);
+}
