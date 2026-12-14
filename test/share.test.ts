@@ -18,6 +18,7 @@ describe('share links', () => {
       color: '#3a86ff',
       accent: '#22223b',
       number: 42,
+      decal: 'flames',
     };
     const code = encodeCar(d);
     expect(code).toMatch(/^car-[0-9a-z-]+$/);

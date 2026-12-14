@@ -70,3 +70,26 @@ export function rivals(): CarDesign[] {
     ),
   ];
 }
+
+/** The expert car for the "Beat the Pro" challenge: every legal trick, within the pack rules in use. */
+export function proCar(rules: Set<string>): CarDesign {
+  return fillWeight(
+    {
+      ...defaultDesign(),
+      driverName: 'Derby Pro',
+      carName: 'The Pro',
+      shape: 'wedge',
+      color: '#22223b',
+      accent: '#ffbe0b',
+      number: 1,
+      decal: 'bolt',
+      weights: new Array(SLOT_COUNT).fill(0),
+      axlePrep: 'polished',
+      graphite: true,
+      wheelPrep: rules.has('stockWheels') ? 'sanded' : 'lightened',
+      alignment: 'railRider',
+      raisedWheel: !rules.has('fourWheels'),
+    },
+    REAR_FIRST,
+  );
+}
