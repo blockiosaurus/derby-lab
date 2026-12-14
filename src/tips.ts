@@ -9,6 +9,7 @@ export interface Tip {
   title: string;
   why: string;
   saves: number; // seconds
+  variant: CarDesign;
 }
 
 interface TipDef {
@@ -93,7 +94,7 @@ export function topTips(d: CarDesign, track: Track, rules: Set<LocalRuleId>, exp
     const v = tip.variant(d, rules);
     if (!v || carProperties(v).massOz > MAX_WEIGHT_OZ + 1e-6) continue;
     const saves = base - simulate(v, track).finishTime;
-    if (saves > 0.004) out.push({ id: tip.id, title: tip.title, why: tip.why, saves });
+    if (saves > 0.004) out.push({ id: tip.id, title: tip.title, why: tip.why, saves, variant: v });
   }
   return out.sort((a, b) => b.saves - a.saves).slice(0, count);
 }

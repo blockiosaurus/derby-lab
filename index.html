@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#22223b" />
     <title>Derby Lab</title>
+    <meta name="claude:search" content="Derby Lab is a 3D derby car simulator for kids. Players cut a car shape from a wooden block, add weights, paint it and tune the axles, then race it on a four-lane track against computer cars. Real physics decides the winner, and the results show what would make the car faster. Similar to a pinewood derby car builder and racing game." />
   </head>
   <body>
     <div id="app" class="mode-garage">
@@ -16,6 +17,7 @@
           <div class="meter-bar"><div class="meter-fill"></div></div>
           <div class="meter-text"></div>
         </div>
+        <button id="muteBtn" class="btn btn-icon" aria-label="Turn sound off">🔊</button>
         <button id="raceBtn" class="btn btn-go">Race!</button>
       </header>
 
@@ -28,6 +30,7 @@
 
       <div id="hud" hidden>
         <div id="countdown"></div>
+        <div id="announcer" aria-live="polite"></div>
         <div id="hudTop">
           <div id="timer">0.000 s</div>
           <div id="speedo"></div>

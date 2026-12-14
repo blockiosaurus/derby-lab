@@ -7,6 +7,14 @@ export type WheelPrep = 'stock' | 'sanded' | 'lightened';
 export type Alignment = 'straight' | 'railRider';
 
 export const SLOT_COUNT = 7;
+
+/** Paint colors kids can pick. Share links store a color as its index here. */
+export const PALETTE = ['#e63946', '#fb5607', '#ffbe0b', '#2a9d8f', '#3a86ff', '#8338ec', '#ff006e', '#22223b', '#ffffff', '#6c757d', '#d4a017', '#70e000', '#c0c6cf'];
+/** The last three colors are unlocked by playing (see progress.ts). */
+export const LOCKED_COLORS = new Set(['#d4a017', '#70e000', '#c0c6cf']);
+
+export type Decal = 'none' | 'stars' | 'flames' | 'bolt';
+export const DECALS: Decal[] = ['none', 'stars', 'flames', 'bolt'];
 export const CHIP_OZ = 0.25;
 export const MAX_CHIPS_PER_SLOT = 4;
 
@@ -17,6 +25,7 @@ export interface CarDesign {
   color: string;
   accent: string;
   number: number;
+  decal: Decal;
   /** Weight chips per slot, slot 0 = nose, slot 6 = tail. */
   weights: number[];
   axlePrep: AxlePrep;
@@ -209,6 +218,7 @@ export function defaultDesign(): CarDesign {
     color: '#e63946',
     accent: '#ffffff',
     number: 7,
+    decal: 'none',
     weights: [0, 0, 0, 0, 0, 0, 0],
     axlePrep: 'stock',
     graphite: false,

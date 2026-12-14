@@ -50,6 +50,64 @@ function numberTexture(num: number, color: string, accent: string): THREE.Canvas
   return tex;
 }
 
+function decalTexture(kind: string, accent: string): THREE.CanvasTexture | null {
+  if (kind === 'none') return null;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  if (kind === 'flames') {
+    // Flames lick back from the nose (left of the canvas = nose).
+    for (const [col, scale] of [['#ff6d00', 1], ['#ffd60a', 0.62]] as [string, number][]) {
+      g.fillStyle = col;
+      g.beginPath();
+      g.moveTo(0, 128);
+      g.lineTo(0, 128 - 110 * scale);
+      const tips = 6;
+      for (let i = 0; i < tips; i++) {
+        const x0 = 20 + i * 70 * scale + i * 10;
+        g.quadraticCurveTo(x0 + 30, 128 - 120 * scale, x0 + 60 + 40 * scale, 128 - (100 - i * 12) * scale);
+        g.quadraticCurveTo(x0 + 40, 128 - 50 * scale, x0 + 50, 128 - 70 * scale);
+      }
+      g.lineTo(512 * scale, 128);
+      g.closePath();
+      g.fill();
+    }
+  } else if (kind === 'stars') {
+    g.fillStyle = accent;
+    const star = (cx: number, cy: number, r: number) => {
+      g.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rr = i % 2 ? r * 0.45 : r;
+        g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+      }
+      g.closePath();
+      g.fill();
+    };
+    [[60, 60, 30], [150, 80, 20], [390, 50, 26], [470, 85, 18], [300, 95, 14]].forEach(([x, y, r]) => star(x, y, r));
+  } else if (kind === 'bolt') {
+    g.fillStyle = '#ffd60a';
+    g.strokeStyle = '#22223b';
+    g.lineWidth = 6;
+    g.beginPath();
+    g.moveTo(20, 70);
+    g.lineTo(200, 30);
+    g.lineTo(180, 62);
+    g.lineTo(380, 20);
+    g.lineTo(300, 70);
+    g.lineTo(500, 64);
+    g.lineTo(160, 112);
+    g.lineTo(190, 82);
+    g.closePath();
+    g.fill();
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function stripeTexture(color: string, accent: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -147,6 +205,27 @@ export function buildCarMesh(d: CarDesign): CarMesh {
     group.add(m);
   }
   disposables.push(numTex, numMat, numGeo);
+
+  // Decals along both sides, sized to the lowest part of the body they cover.
+  const decalTex = decalTexture(d.decal ?? 'none', d.accent);
+  if (decalTex) {
+    const x0 = 0.6;
+    const x1 = BODY_LENGTH - 0.4;
+    let minH = Infinity;
+    for (let i = 0; i <= 20; i++) minH = Math.min(minH, shape.profile(x0 + ((x1 - x0) * i) / 20));
+    const dh = minH * 0.9 * I;
+    const decalMat = new THREE.MeshBasicMaterial({ map: decalTex, transparent: true, depthWrite: false });
+    const decalGeo = new THREE.PlaneGeometry((x1 - x0) * I, dh);
+    for (const side of [1, -1]) {
+      const m = new THREE.Mesh(decalGeo, decalMat);
+      m.position.set(toLocalX((x0 + x1) / 2), (BODY_BOTTOM + minH * 0.05) * I + dh / 2, side * ((BODY_WIDTH / 2) * I + 0.0002));
+      // Keep the nose end of the art at the nose on both sides.
+      if (side < 0) m.rotation.y = Math.PI;
+      else m.scale.x = -1;
+      group.add(m);
+    }
+    disposables.push(decalTex, decalMat, decalGeo);
+  }
 
   // Weight chips (tungsten), placed where they really sit inside the body.
   const chipGeo = new THREE.CylinderGeometry(0.3 * I, 0.3 * I, CHIP_H * I * 0.92, 20);

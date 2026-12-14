@@ -53,3 +53,57 @@ export function loadExpert(): boolean {
 export function saveExpert(on: boolean) {
   write(KEY_EXPERT, on);
 }
+
+const KEY_LEVEL = 'derbylab.level.v1';
+const KEY_MUTED = 'derbylab.muted.v1';
+
+export function loadLevel(): 'young' | 'older' | null {
+  const v = read<string>(KEY_LEVEL);
+  if (v === 'young' || v === 'older') return v;
+  // Older saves used an "expert" switch: treat it as the older level.
+  return read<boolean>(KEY_EXPERT) ? 'older' : null;
+}
+
+export function saveLevel(level: 'young' | 'older') {
+  write(KEY_LEVEL, level);
+}
+
+export function loadMuted(): boolean {
+  return read<boolean>(KEY_MUTED) ?? false;
+}
+
+export function saveMuted(m: boolean) {
+  write(KEY_MUTED, m);
+}
+
+// ---- Saved cars ("My Cars") ----
+const KEY_SAVED = 'derbylab.saved.v1';
+const KEY_CURRENT = 'derbylab.current.v1';
+export const MAX_SAVED = 8;
+
+export interface SavedCar {
+  id: string;
+  design: CarDesign;
+  best: number | null; // best race time in seconds
+  savedAt: number;
+}
+
+export function loadSaved(): SavedCar[] {
+  const list = read<SavedCar[]>(KEY_SAVED);
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((c) => c && typeof c.id === 'string' && c.design)
+    .map((c) => ({ ...c, design: { ...defaultDesign(), ...c.design }, best: typeof c.best === 'number' ? c.best : null }));
+}
+
+export function saveSaved(list: SavedCar[]) {
+  write(KEY_SAVED, list);
+}
+
+export function loadCurrentId(): string | null {
+  return read<string>(KEY_CURRENT);
+}
+
+export function saveCurrentId(id: string | null) {
+  write(KEY_CURRENT, id);
+}
