@@ -25,13 +25,18 @@ import { buildTrackMesh, TrackMesh } from './trackMesh';
 import { simulate, noseAt, RaceTrace } from './physics';
 import { checkRules, LOCAL_RULES, LocalRuleId, MAX_WEIGHT_OZ } from './rules';
 import { rivals, fillWeight, REAR_FIRST } from './rivals';
-import { topTips } from './tips';
-import { loadDesign, saveDesign, loadRules, saveRules, loadExpert, saveExpert } from './storage';
+import { topTips, Tip } from './tips';
+import { LESSONS, energySlices, Level } from './lessons';
+import { unlock, setMuted, isMuted, countBeep, gateClack, startRumble, setRumble, stopRumble, cheer, fanfare, click, say, stopSpeech } from './sound';
+import { confetti } from './confetti';
+import { loadDesign, saveDesign, loadRules, saveRules, loadLevel, saveLevel, loadMuted, saveMuted } from './storage';
 
 // ---------- State ----------
 let design: CarDesign = loadDesign() ?? defaultDesign();
 const rules: Set<LocalRuleId> = loadRules();
-let expert = loadExpert();
+let level: Level = loadLevel() ?? 'older';
+const firstVisit = loadLevel() === null;
+setMuted(loadMuted());
 type TabId = 'shape' | 'weight' | 'paint' | 'tune' | 'rules';
 let tab: TabId = 'shape';
 let xray = false;
@@ -216,7 +221,8 @@ function setupRace() {
   racers = field.map((d, i) => {
     const mesh = buildCarMesh(d);
     raceScene.add(mesh.group);
-    const luck = 1 + (Math.random() - 0.5) * 0.04;
+    // Rivals vary a little from race to race; your car runs the same every time, so experiments are fair.
+    const luck = i === 0 ? 1 : 1 + (Math.random() - 0.5) * 0.04;
     return { design: d, mesh, lane: lanes[i], trace: simulate(d, track, { luck }), isPlayer: i === 0 };
   });
   racers.forEach((r) => placeCar(r, 0.05));
@@ -308,6 +314,7 @@ function updateHud() {
     const text = n > 0 ? String(n) : 'GO!';
     if (countdownEl.textContent !== text) {
       countdownEl.textContent = text;
+      countBeep(text === 'GO!');
       countdownEl.classList.remove('pop');
       void countdownEl.offsetWidth;
       countdownEl.classList.add('pop');
@@ -326,25 +333,90 @@ function updateHud() {
   }
 }
 
+// ---------- Announcer ----------
+const announcerEl = $('#announcer');
+let announceTimer = 0;
+function announce(text: string, speak = false) {
+  announcerEl.textContent = text;
+  announcerEl.classList.remove('show');
+  void announcerEl.offsetWidth;
+  announcerEl.classList.add('show');
+  window.clearTimeout(announceTimer);
+  announceTimer = window.setTimeout(() => announcerEl.classList.remove('show'), 2200);
+  if (speak) say(text, { rate: 1.15, pitch: 1.0 });
+}
+
+const carLabel = (r: Racer) => (r.isPlayer ? design.carName || 'Your car' : r.design.carName);
+let leader: Racer | null = null;
+let lastLeadCall = 0;
+let winnerCalled = false;
+
+function raceEvents() {
+  if (racePhase !== 'running') return;
+  const me = playerRacer();
+  const v = me.trace.finishTime <= raceClock ? 0 : noseAt(me.trace, raceClock).v;
+  setRumble(v / 5.5);
+  const unfinished = racers.filter((r) => r.trace.finishTime > raceClock);
+  if (!winnerCalled) {
+    const finished = racers.filter((r) => r.trace.finishTime <= raceClock);
+    if (finished.length) {
+      winnerCalled = true;
+      const w = finished.sort((a, b) => a.trace.finishTime - b.trace.finishTime)[0];
+      cheer(w.isPlayer);
+      if (w.isPlayer) {
+        fanfare();
+        confetti();
+        announce(`${carLabel(w)} wins!`, true);
+      } else announce(`${carLabel(w)} wins it!`, true);
+      return;
+    }
+    const front = unfinished.reduce((a, b) => (noseAt(a.trace, raceClock).s >= noseAt(b.trace, raceClock).s ? a : b));
+    if (front !== leader && raceClock - lastLeadCall > 0.7 && raceClock > 0.5) {
+      if (leader) announce(`${carLabel(front)} takes the lead!`);
+      leader = front;
+      lastLeadCall = raceClock;
+    } else if (!leader) leader = front;
+  }
+  if (!unfinished.length) stopRumble();
+}
+
 // ---------- Results ----------
 const resultsEl = $('#results');
 const medals = ['🥇', '🥈', '🥉', '4th'];
+
+let experiment: { label: string; before: number } | null = null;
+let lastTips: Tip[] = [];
 
 function showResults() {
   const order = [...racers].sort((a, b) => a.trace.finishTime - b.trace.finishTime);
   const me = playerRacer();
   const place = order.indexOf(me);
+  const young = level === 'young';
   const headline = ['You won!', 'Second place!', 'Third place!', 'Fourth place'][place];
   const sub =
     place === 0
       ? 'Your car was the fastest on the track.'
       : `${(me.trace.finishTime - order[0].trace.finishTime).toFixed(3)} s behind ${esc(order[0].design.carName)}.`;
-  const tips = topTips(design, track, rules, expert);
+  lastTips = topTips(design, track, rules, level === 'older');
   const p = carProperties(design);
+  // Lesson: the idea behind the biggest improvement, or the energy lesson when the car is fully tuned.
+  const top = lastTips[0];
+  const lesson = LESSONS[top ? top.id : 'energy'];
+  const slices = energySlices(me.trace.energy);
+  const total = slices.reduce((a, b) => a + b.joules, 0);
+  let compare = '';
+  if (experiment) {
+    const diff = experiment.before - me.trace.finishTime;
+    compare = `<div class="compare ${diff > 0 ? 'up' : 'down'}"><b>${esc(experiment.label)}</b>
+      Before: ${experiment.before.toFixed(3)} s → Now: ${me.trace.finishTime.toFixed(3)} s.
+      ${diff > 0.0005 ? `You saved <b>${diff.toFixed(3)} s</b>!` : 'No faster this time. Not every change helps every car!'}</div>`;
+    experiment = null;
+  }
   resultsEl.innerHTML = `
     <div class="card">
       <h2>${headline}</h2>
       <p class="sub">${sub}</p>
+      ${compare}
       <table class="podium">${order
         .map(
           (r, i) =>
@@ -357,15 +429,32 @@ function showResults() {
         <div class="stat"><b>${mph(me.trace.topSpeed).toFixed(1)} mph</b><span>Top speed (like ${Math.round(mph(me.trace.topSpeed) * 24)} mph in a real car)</span></div>
         <div class="stat"><b>${p.massOz.toFixed(2)} oz</b><span>Car weight</span></div>
       </div>
-      <div class="tips">
-        <h3>${tips.length ? 'Ideas to go faster' : 'Your car is super tuned!'}</h3>
-        ${tips
-          .map(
-            (t) =>
-              `<div class="tip"><span class="save">${t.saves >= 0.01 ? '−' + t.saves.toFixed(2) : '−' + t.saves.toFixed(3)} s</span><b>${t.title}</b><span>${t.why}</span></div>`,
-          )
-          .join('')}
+      <div class="lesson">
+        <div class="lesson-head"><span class="bulb">💡</span><h3>${lesson.title}</h3>
+          <button class="btn btn-small" data-act="hear" aria-label="Read it to me">🔊</button></div>
+        <p>${young ? lesson.young : lesson.older}</p>
+        ${top ? `<div class="tryit"><span>This could save about <b>${top.saves.toFixed(top.saves >= 0.01 ? 2 : 3)} s</b>.</span><button class="btn btn-go btn-small" data-act="try">🧪 ${lesson.tryIt}</button></div>` : ''}
       </div>
+      <div class="energy">
+        <h3>${young ? 'Where your energy went' : 'Energy budget (start to finish)'}</h3>
+        <div class="ebar">${slices
+          .map((sl) => `<span style="width:${((sl.joules / total) * 100).toFixed(1)}%;background:${sl.color}" title="${sl.label}"></span>`)
+          .join('')}</div>
+        <ul class="elegend">${slices
+          .map(
+            (sl) =>
+              `<li><i style="background:${sl.color}"></i>${young ? sl.young : sl.label} <b>${Math.round((sl.joules / total) * 100)}%</b>${young ? '' : ` <small>${sl.joules.toFixed(2)} J</small>`}</li>`,
+          )
+          .join('')}</ul>
+      </div>
+      ${
+        lastTips.length > 1
+          ? `<div class="tips"><h3>More ideas</h3>${lastTips
+              .slice(1)
+              .map((t) => `<div class="tip"><span class="save">−${t.saves.toFixed(t.saves >= 0.01 ? 2 : 3)} s</span><b>${t.title}</b><span>${t.why}</span></div>`)
+              .join('')}</div>`
+          : ''
+      }
       <div class="actions">
         <button class="btn" data-act="replay">🎬 Slow-mo replay</button>
         <button class="btn btn-alt" data-act="again">Race again</button>
@@ -373,11 +462,22 @@ function showResults() {
       </div>
     </div>`;
   resultsEl.hidden = false;
+  resultsEl.scrollTop = 0;
+  if (young) say(`${headline} ${lesson.young}`);
 }
 
 resultsEl.addEventListener('click', (e) => {
   const act = (e.target as HTMLElement).closest('button')?.dataset.act;
   if (!act) return;
+  unlock();
+  click();
+  if (act === 'hear') {
+    const top = lastTips[0];
+    const lesson = LESSONS[top ? top.id : 'energy'];
+    say(`${lesson.title}. ${level === 'young' ? lesson.young : lesson.older}`);
+    return;
+  }
+  stopSpeech();
   resultsEl.hidden = true;
   if (act === 'replay') {
     racePhase = 'replay';
@@ -385,6 +485,17 @@ resultsEl.addEventListener('click', (e) => {
     raceSpeed = 0.2;
     trackMesh.gate.position.y = track.at(0.05).y - 0.05;
     countdownEl.textContent = '';
+    announce('Slow-motion replay!');
+    startRumble();
+  } else if (act === 'try' && lastTips[0]) {
+    const tip = lastTips[0];
+    experiment = { label: `Experiment: ${tip.title}`, before: playerRacer().trace.finishTime };
+    design = { ...tip.variant, driverName: design.driverName, carName: design.carName };
+    saveDesign(design);
+    rebuildGarageCar();
+    renderPanel();
+    setupRace();
+    startCountdown();
   } else if (act === 'again') {
     setupRace();
     startCountdown();
@@ -396,6 +507,7 @@ resultsEl.addEventListener('click', (e) => {
 $('#skipBtn').addEventListener('click', () => {
   if (racePhase === 'replay' || racePhase === 'running') {
     raceClock = Math.max(...racers.map((r) => r.trace.finishTime)) + 0.01;
+    stopRumble();
     racers.forEach((r) => placeCar(r, noseAt(r.trace, raceClock).s));
     racePhase = 'done';
     renderBoard();
@@ -408,10 +520,17 @@ $('#skipBtn').addEventListener('click', () => {
 // ---------- Mode switching ----------
 let mode: 'garage' | 'race' = 'garage';
 
+function setMode(m: 'garage' | 'race') {
+  app.classList.remove('mode-garage', 'mode-race');
+  app.classList.add('mode-' + m);
+  app.classList.toggle('young', level === 'young');
+}
+
 function enterGarage() {
   mode = 'garage';
   racePhase = 'idle';
-  app.className = 'mode-garage';
+  stopRumble();
+  setMode('garage');
   hud.hidden = true;
   resultsEl.hidden = true;
   controls.enabled = true;
@@ -424,7 +543,7 @@ function enterGarage() {
 
 function enterRace() {
   mode = 'race';
-  app.className = 'mode-race';
+  setMode('race');
   hud.hidden = false;
   controls.enabled = false;
   camera.fov = 50;
@@ -434,6 +553,7 @@ function enterRace() {
 }
 
 $('#raceBtn').addEventListener('click', () => {
+  unlock();
   const failing = checkRules(design, rules).filter((c) => !c.ok);
   if (failing.length) {
     tab = failing.some((c) => c.label.startsWith('Weight')) ? 'weight' : 'rules';
@@ -515,12 +635,13 @@ function renderPanel() {
       <div class="ends"><span>◀ Nose</span><span>Tail ▶</span></div>
       <div class="balance"><b>Balance point</b>
         <div class="balance-bar"><div class="balance-dot" style="left:${balancePct}%"></div></div>
-        ${p.comX.toFixed(2)} in from the nose. ${p.comX > 4.5 ? 'Nice! Weight toward the tail helps your car go faster.' : 'Try moving weight toward the tail.'}</div>
+        ${p.comX.toFixed(2)} in from the nose. ${design.weights.every((w) => w === 0) ? 'Add some weights and watch it move!' : p.comX > 4.5 ? 'Nice! Weight toward the tail helps your car go faster.' : 'Try moving weight toward the tail.'}</div>
       <div class="actions"><button class="btn btn-small" data-act="autofill">Fill to 5 oz</button><button class="btn btn-small" data-act="clear">Remove all</button></div>`;
   } else if (tab === 'paint') {
     html = `<div class="field">Racer name<input data-field="driverName" maxlength="16" value="${esc(design.driverName)}" placeholder="Your name"></div>
       <div class="field">Car name<input data-field="carName" maxlength="18" value="${esc(design.carName)}" placeholder="Name your car"></div>
       <p class="hint">Names are saved only on this device.</p>
+      <h3>Racer level</h3><div class="choices">${choice('level', 'young', 'Grades K-3', level === 'young', 'big buttons, read aloud')}${choice('level', 'older', 'Grades 4-8', level === 'older', 'expert tuning, more physics')}</div>
       <h3>Body color</h3><div class="swatches">${COLORS.map((c) => `<button class="swatch" style="background:${c}" data-color="color" data-value="${c}" aria-pressed="${design.color === c}" aria-label="color ${c}"></button>`).join('')}</div>
       <h3>Stripe color</h3><div class="swatches">${COLORS.map((c) => `<button class="swatch" style="background:${c}" data-color="accent" data-value="${c}" aria-pressed="${design.accent === c}" aria-label="stripe ${c}"></button>`).join('')}</div>
       <h3>Car number</h3><div class="stepper"><button data-num="-1" aria-label="Lower number">−</button><output>${design.number}</output><button data-num="1" aria-label="Higher number">+</button></div>`;
@@ -528,9 +649,8 @@ function renderPanel() {
     html = `<h3>Axles</h3><p class="hint">The nails your wheels spin on. Smoother means less friction.</p>
       <div class="choices">${(Object.keys(AXLE_PREPS) as AxlePrep[]).map((a) => choice('axlePrep', a, AXLE_PREPS[a].label, design.axlePrep === a)).join('')}</div>
       ${toggle('graphite', 'Graphite', 'A slippery black powder for the axles.', design.graphite)}
-      ${toggle('expert', 'Expert tuning', 'Wheels and alignment, for older racers.', expert)}
       ${
-        expert
+        level === 'older'
           ? `<h3>Wheels</h3><div class="choices">${(Object.keys(WHEEL_PREPS) as WheelPrep[])
               .map((w) => choice('wheelPrep', w, WHEEL_PREPS[w].label, design.wheelPrep === w, '', w === 'lightened' && rules.has('stockWheels')))
               .join('')}</div>
@@ -538,7 +658,7 @@ function renderPanel() {
               .map((a) => choice('alignment', a, ALIGNMENTS[a].label, design.alignment === a, a === 'railRider' ? 'steers gently into the rail' : ''))
               .join('')}</div>
             ${toggle('raisedWheel', 'Raise one front wheel', rules.has('fourWheels') ? 'Not allowed by your pack rules.' : 'Ride on three wheels.', design.raisedWheel, rules.has('fourWheels') && !design.raisedWheel)}`
-          : ''
+          : `<p class="hint" style="margin-top:14px">Older racers (grades 4-8) can also tune wheels and alignment. Change your level on the Paint tab.</p>`
       }`;
   } else {
     html = `<h3>Official rules</h3>${checks
@@ -552,6 +672,7 @@ function renderPanel() {
         return toggle('rule:' + r.id, (bad ? '✗ ' : '') + r.label, bad ? c!.detail : r.explain, rules.has(r.id));
       }).join('')}`;
   }
+  if (level === 'young') html = `<button class="btn btn-small hear" data-hear aria-label="Read it to me">🔊 Hear it</button>` + html;
   bodyEl.innerHTML = html;
 
   // Weight meter + race button.
@@ -562,6 +683,21 @@ function renderPanel() {
   raceBtn.textContent = failing.length ? 'Fix rules' : 'Race!';
 
   xrayEl.innerHTML = `<button class="btn btn-small" data-act="xray">${xray ? '🙈 Hide inside' : '🔍 See inside'}</button>`;
+}
+
+const TAB_HINTS: Record<TabId, string> = {
+  shape: 'Pick a shape for your car. Pointy shapes slice through the air!',
+  weight: 'Tap plus to add weights. Try to get close to five ounces. Weights near the tail make your car faster!',
+  paint: 'Pick colors for your car, and a number!',
+  tune: 'Make the axles smooth and slippery so your wheels spin fast.',
+  rules: 'These are the rules. Every car has to follow them to race.',
+};
+
+function setLevel(l: Level) {
+  level = l;
+  saveLevel(l);
+  app.classList.toggle('young', l === 'young');
+  renderPanel();
 }
 
 function update(change: Partial<CarDesign>) {
@@ -581,6 +717,9 @@ tabsEl.addEventListener('click', (e) => {
   const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
   if (!t) return;
   tab = t.dataset.tab as TabId;
+  unlock();
+  click();
+  if (level === 'young') say(TAB_HINTS[tab]);
   if (tab === 'weight' && !xray) setXray(true);
   else if (tab !== 'weight' && xray) setXray(false);
   else renderPanel();
@@ -589,11 +728,30 @@ tabsEl.addEventListener('click', (e) => {
 
 xrayEl.addEventListener('click', () => setXray(!xray));
 
+const muteBtn = $<HTMLButtonElement>('#muteBtn');
+function renderMute() {
+  muteBtn.textContent = isMuted() ? '🔇' : '🔊';
+  muteBtn.setAttribute('aria-label', isMuted() ? 'Turn sound on' : 'Turn sound off');
+}
+muteBtn.addEventListener('click', () => {
+  unlock();
+  setMuted(!isMuted());
+  saveMuted(isMuted());
+  renderMute();
+});
+renderMute();
+
 bodyEl.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('button');
   if (!el) return;
   const ds = el.dataset;
-  if (ds.group) {
+  unlock();
+  click();
+  if (ds.group === 'level') {
+    setLevel(ds.value as Level);
+  } else if (ds.hear !== undefined) {
+    say(TAB_HINTS[tab]);
+  } else if (ds.group) {
     if (ds.group === 'shape') {
       // Keep weights that still fit in the new shape.
       const shape = ds.value as ShapeId;
@@ -613,11 +771,7 @@ bodyEl.addEventListener('click', (e) => {
     update({ number: Math.max(0, Math.min(99, design.number + Number(ds.num))) });
   } else if (ds.toggle) {
     const id = ds.toggle;
-    if (id === 'expert') {
-      expert = !expert;
-      saveExpert(expert);
-      renderPanel();
-    } else if (id.startsWith('rule:')) {
+    if (id.startsWith('rule:')) {
       const r = id.slice(5) as LocalRuleId;
       if (rules.has(r)) rules.delete(r);
       else rules.add(r);
@@ -650,9 +804,26 @@ function showWelcome() {
     <div class="field">What's your racer name?<input id="wName" maxlength="16" placeholder="Your name"></div>
     <div class="field">Name your car<input id="wCar" maxlength="18" placeholder="Like Thunder Bolt"></div>
     <p class="hint">Names are saved only on this device.</p>
+    <div class="field">What grade are you in?</div>
+    <div class="choices grade">
+      <button class="choice" data-grade="young" aria-pressed="${level === 'young'}">K to 3rd<small>Big buttons, read aloud</small></button>
+      <button class="choice" data-grade="older" aria-pressed="${level === 'older'}">4th to 8th<small>Expert tuning, more physics</small></button>
+    </div>
     <div class="actions"><button class="btn btn-go" id="wGo">Let's build!</button></div></div>`;
   w.hidden = false;
+  if (firstVisit && !design.driverName) level = 'young';
+  w.querySelectorAll<HTMLButtonElement>('[data-grade]').forEach((b) =>
+    b.addEventListener('click', () => {
+      unlock();
+      level = b.dataset.grade as Level;
+      w.querySelectorAll('[data-grade]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      if (level === 'young') say('Welcome to Derby Lab! Type your name, then tap the orange button.');
+    }),
+  );
+  w.querySelectorAll('[data-grade]').forEach((x) => x.setAttribute('aria-pressed', String((x as HTMLElement).dataset.grade === level)));
   $('#wGo').addEventListener('click', () => {
+    unlock();
+    setLevel(level);
     design = {
       ...design,
       driverName: ($<HTMLInputElement>('#wName').value || 'Racer').trim(),
@@ -692,6 +863,12 @@ function frame() {
       if (countdownLeft <= 0) {
         racePhase = 'running';
         raceClock = 0;
+        leader = null;
+        lastLeadCall = 0;
+        winnerCalled = false;
+        gateClack();
+        startRumble();
+        announce("And they're off!", true);
       }
     } else if (racePhase === 'running' || racePhase === 'replay') {
       raceClock += dt * raceSpeed;
@@ -700,7 +877,10 @@ function frame() {
       g.position.y = Math.max(track.at(0.05).y - 0.05, g.position.y - dt * 0.6);
       racers.forEach((r) => placeCar(r, noseAt(r.trace, raceClock).s));
       const last = Math.max(...racers.map((r) => r.trace.finishTime));
+      raceEvents();
+      if (racePhase === 'replay') setRumble(noseAt(playerRacer().trace, raceClock).v / 5.5);
       if (raceClock > last + 0.8) {
+        stopRumble();
         racePhase = 'done';
         renderBoard();
         showResults();

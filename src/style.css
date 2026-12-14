@@ -173,3 +173,47 @@ input { font: inherit; }
   #panel { top: 72px; width: 330px; }
   .brand { display: none; }
 }
+
+/* ---- Sound, announcer, confetti ---- */
+.btn-icon { width: 48px; padding: 0; font-size: 22px; margin-left: auto; }
+.btn-icon + #raceBtn { margin-left: 0; }
+.mode-race #muteBtn { position: absolute; right: 16px; top: max(12px, env(safe-area-inset-top)); }
+#announcer { position: absolute; left: 50%; bottom: 28px; transform: translate(-50%, 20px); background: var(--ink); color: #fff; font-weight: 900; font-size: 26px; padding: 10px 24px; border-radius: 999px; opacity: 0; transition: opacity 0.25s, transform 0.25s; white-space: nowrap; box-shadow: var(--shadow); }
+#announcer.show { opacity: 1; transform: translate(-50%, 0); }
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+
+/* ---- Lessons ---- */
+.compare { border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; font-size: 15px; line-height: 1.4; }
+.compare b:first-child { display: block; }
+.compare.up { background: #d8f3dc; }
+.compare.down { background: #fff3bf; }
+.lesson { background: #fff8e1; border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; }
+.lesson-head { display: flex; align-items: center; gap: 8px; }
+.lesson-head h3 { margin: 0; flex: 1; font-size: 18px; }
+.lesson-head .bulb { font-size: 24px; }
+.lesson p { margin: 8px 0; line-height: 1.45; }
+.tryit { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+.tryit span { font-size: 14px; }
+.energy { margin-bottom: 8px; }
+.energy h3 { margin: 6px 0 8px; font-size: 16px; }
+.ebar { display: flex; height: 22px; border-radius: 999px; overflow: hidden; background: #eee; }
+.ebar span { display: block; height: 100%; }
+.elegend { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 13px; }
+.elegend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.elegend small { color: var(--muted); }
+.grade { grid-template-columns: 1fr 1fr; margin-bottom: 8px; }
+.hear { float: right; margin: -4px 0 6px 8px; }
+
+/* ---- Easy mode for grades K-3: bigger targets and text ---- */
+.young #tabBody { font-size: 17px; }
+.young .hint { font-size: 16px; }
+.young .choice { min-height: 64px; font-size: 16px; }
+.young .tab { min-height: 60px; font-size: 15px; }
+.young .tab .ico { font-size: 28px; }
+.young .slot button { min-height: 52px; font-size: 28px; }
+.young .slot .stack { height: 92px; }
+.young .slot .chip { height: 18px; }
+.young .swatch { width: 54px; height: 54px; }
+.young #raceBtn { font-size: 26px; padding: 14px 36px; }
+.young .card { font-size: 17px; }
+@media (min-width: 821px) { .young #panel { width: 430px; } }

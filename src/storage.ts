@@ -53,3 +53,25 @@ export function loadExpert(): boolean {
 export function saveExpert(on: boolean) {
   write(KEY_EXPERT, on);
 }
+
+const KEY_LEVEL = 'derbylab.level.v1';
+const KEY_MUTED = 'derbylab.muted.v1';
+
+export function loadLevel(): 'young' | 'older' | null {
+  const v = read<string>(KEY_LEVEL);
+  if (v === 'young' || v === 'older') return v;
+  // Older saves used an "expert" switch: treat it as the older level.
+  return read<boolean>(KEY_EXPERT) ? 'older' : null;
+}
+
+export function saveLevel(level: 'young' | 'older') {
+  write(KEY_LEVEL, level);
+}
+
+export function loadMuted(): boolean {
+  return read<boolean>(KEY_MUTED) ?? false;
+}
+
+export function saveMuted(m: boolean) {
+  write(KEY_MUTED, m);
+}
