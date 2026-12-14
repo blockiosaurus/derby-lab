@@ -75,3 +75,35 @@ export function loadMuted(): boolean {
 export function saveMuted(m: boolean) {
   write(KEY_MUTED, m);
 }
+
+// ---- Saved cars ("My Cars") ----
+const KEY_SAVED = 'derbylab.saved.v1';
+const KEY_CURRENT = 'derbylab.current.v1';
+export const MAX_SAVED = 8;
+
+export interface SavedCar {
+  id: string;
+  design: CarDesign;
+  best: number | null; // best race time in seconds
+  savedAt: number;
+}
+
+export function loadSaved(): SavedCar[] {
+  const list = read<SavedCar[]>(KEY_SAVED);
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((c) => c && typeof c.id === 'string' && c.design)
+    .map((c) => ({ ...c, design: { ...defaultDesign(), ...c.design }, best: typeof c.best === 'number' ? c.best : null }));
+}
+
+export function saveSaved(list: SavedCar[]) {
+  write(KEY_SAVED, list);
+}
+
+export function loadCurrentId(): string | null {
+  return read<string>(KEY_CURRENT);
+}
+
+export function saveCurrentId(id: string | null) {
+  write(KEY_CURRENT, id);
+}

@@ -18,6 +18,7 @@ import {
   BODY_LENGTH,
   FRONT_AXLE_X,
   IN_TO_M,
+  PALETTE,
 } from './car';
 import { buildCarMesh, CarMesh } from './carMesh';
 import { Track } from './track';
@@ -29,7 +30,8 @@ import { topTips, Tip } from './tips';
 import { LESSONS, energySlices, Level } from './lessons';
 import { unlock, setMuted, isMuted, countBeep, gateClack, startRumble, setRumble, stopRumble, cheer, fanfare, click, say, stopSpeech } from './sound';
 import { confetti } from './confetti';
-import { loadDesign, saveDesign, loadRules, saveRules, loadLevel, saveLevel, loadMuted, saveMuted } from './storage';
+import { loadDesign, saveDesign, loadRules, saveRules, loadLevel, saveLevel, loadMuted, saveMuted, loadSaved, saveSaved, loadCurrentId, saveCurrentId, SavedCar, MAX_SAVED } from './storage';
+import { encodeCar, decodeCar } from './share';
 
 // ---------- State ----------
 let design: CarDesign = loadDesign() ?? defaultDesign();
@@ -37,7 +39,11 @@ const rules: Set<LocalRuleId> = loadRules();
 let level: Level = loadLevel() ?? 'older';
 const firstVisit = loadLevel() === null;
 setMuted(loadMuted());
-type TabId = 'shape' | 'weight' | 'paint' | 'tune' | 'rules';
+type TabId = 'shape' | 'weight' | 'paint' | 'tune' | 'rules' | 'cars';
+let saved: SavedCar[] = loadSaved();
+let currentId: string | null = loadCurrentId();
+let shareUrl = '';
+let confirmDelete: string | null = null;
 let tab: TabId = 'shape';
 let xray = false;
 
@@ -398,6 +404,7 @@ function showResults() {
       ? 'Your car was the fastest on the track.'
       : `${(me.trace.finishTime - order[0].trace.finishTime).toFixed(3)} s behind ${esc(order[0].design.carName)}.`;
   lastTips = topTips(design, track, rules, level === 'older');
+  recordBest(me.trace.finishTime);
   const p = carProperties(design);
   // Lesson: the idea behind the biggest improvement, or the energy lesson when the car is fully tuned.
   const top = lastTips[0];
@@ -570,6 +577,7 @@ const TABS: { id: TabId; label: string; ico: string }[] = [
   { id: 'paint', label: 'Paint', ico: '🎨' },
   { id: 'tune', label: 'Tune', ico: '🔧' },
   { id: 'rules', label: 'Rules', ico: '📋' },
+  { id: 'cars', label: 'My Cars', ico: '🏎️' },
 ];
 
 const tabsEl = $('#tabs');
@@ -578,9 +586,9 @@ const meterEl = $('#weightMeter');
 const raceBtn = $<HTMLButtonElement>('#raceBtn');
 const xrayEl = $('#xrayToggle');
 
-const COLORS = ['#e63946', '#fb5607', '#ffbe0b', '#2a9d8f', '#3a86ff', '#8338ec', '#ff006e', '#22223b', '#ffffff', '#6c757d'];
+const COLORS = PALETTE;
 
-function shapeIcon(id: ShapeId): string {
+function shapeIcon(id: ShapeId, color = design.color): string {
   const s = SHAPES[id];
   const pts: string[] = [];
   const W = 100;
@@ -593,7 +601,7 @@ function shapeIcon(id: ShapeId): string {
     pts.push(`${x * sc},${H - h * sc}`);
   }
   pts.push(`${W},${H}`);
-  return `<svg viewBox="-2 0 104 46" aria-hidden="true"><polygon points="${pts.join(' ')}" fill="${design.color}" stroke="#22223b" stroke-width="1.5"/><circle cx="${FRONT_AXLE_X * sc}" cy="${H}" r="5" fill="#222"/><circle cx="${(FRONT_AXLE_X + 4.375) * sc}" cy="${H}" r="5" fill="#222"/></svg>`;
+  return `<svg viewBox="-2 0 104 46" aria-hidden="true"><polygon points="${pts.join(' ')}" fill="${color}" stroke="#22223b" stroke-width="1.5"/><circle cx="${FRONT_AXLE_X * sc}" cy="${H}" r="5" fill="#222"/><circle cx="${(FRONT_AXLE_X + 4.375) * sc}" cy="${H}" r="5" fill="#222"/></svg>`;
 }
 
 function choice(group: string, value: string, label: string, pressed: boolean, sub = '', disabled = false) {
@@ -660,6 +668,8 @@ function renderPanel() {
             ${toggle('raisedWheel', 'Raise one front wheel', rules.has('fourWheels') ? 'Not allowed by your pack rules.' : 'Ride on three wheels.', design.raisedWheel, rules.has('fourWheels') && !design.raisedWheel)}`
           : `<p class="hint" style="margin-top:14px">Older racers (grades 4-8) can also tune wheels and alignment. Change your level on the Paint tab.</p>`
       }`;
+  } else if (tab === 'cars') {
+    html = renderCarsTab();
   } else {
     html = `<h3>Official rules</h3>${checks
       .slice(0, 3)
@@ -691,6 +701,7 @@ const TAB_HINTS: Record<TabId, string> = {
   paint: 'Pick colors for your car, and a number!',
   tune: 'Make the axles smooth and slippery so your wheels spin fast.',
   rules: 'These are the rules. Every car has to follow them to race.',
+  cars: 'Save your car here, or share it with a friend!',
 };
 
 function setLevel(l: Level) {
@@ -698,6 +709,73 @@ function setLevel(l: Level) {
   saveLevel(l);
   app.classList.toggle('young', l === 'young');
   renderPanel();
+}
+
+const sameCar = (a: CarDesign, b: CarDesign) =>
+  JSON.stringify({ ...a, driverName: '' }) === JSON.stringify({ ...b, driverName: '' });
+
+function currentSaved(): SavedCar | undefined {
+  return saved.find((c) => c.id === currentId);
+}
+
+function renderCarsTab(): string {
+  const cur = currentSaved();
+  const isSaved = cur && sameCar(cur.design, design);
+  const list = saved
+    .map((c) => {
+      const active = c.id === currentId;
+      return `<div class="saved ${active ? 'active' : ''}">
+        <div class="saved-ico">${shapeIcon(c.design.shape, c.design.color)}</div>
+        <div class="saved-txt"><b>${esc(c.design.carName || 'Unnamed car')}</b><span>${c.best ? 'Best: ' + c.best.toFixed(3) + ' s' : 'Not raced yet'}${active ? ' · on the stand' : ''}</span></div>
+        ${active ? '' : `<button class="btn btn-small" data-load="${c.id}">Load</button>`}
+        <button class="btn btn-small ${confirmDelete === c.id ? 'danger' : ''}" data-del="${c.id}" aria-label="Delete ${esc(c.design.carName)}">${confirmDelete === c.id ? 'Sure?' : '🗑'}</button>
+      </div>`;
+    })
+    .join('');
+  return `<h3>This car</h3>
+    <p class="hint">${isSaved ? 'Saved! Changes you make are not saved until you tap Save again.' : cur ? 'You changed this car since you saved it.' : 'This car is not saved yet.'}</p>
+    <div class="actions" style="margin-top:0">
+      <button class="btn btn-go btn-small" data-act="save" ${isSaved ? 'disabled' : ''}>💾 ${cur ? 'Save changes' : 'Save car'}</button>
+      <button class="btn btn-small" data-act="saveNew" ${saved.length >= MAX_SAVED ? 'disabled' : ''}>Save as new</button>
+      <button class="btn btn-small" data-act="newCar">✨ Start a new car</button>
+    </div>
+    <h3>Share with a friend</h3>
+    <p class="hint">Makes a link with your car's design and name. Your own name is not included.</p>
+    <button class="btn btn-small" data-act="share">🔗 Get share link</button>
+    ${shareUrl ? `<div class="share"><input readonly value="${esc(shareUrl)}" aria-label="Share link" onfocus="this.select()"><button class="btn btn-small" data-act="copy">Copy</button></div>` : ''}
+    <h3>My garage (${saved.length}/${MAX_SAVED})</h3>
+    ${list || '<p class="hint">Saved cars show up here.</p>'}`;
+}
+
+function persistSaved() {
+  saveSaved(saved);
+  saveCurrentId(currentId);
+}
+
+function newId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function saveCar(asNew: boolean) {
+  const cur = currentSaved();
+  if (cur && !asNew) {
+    cur.design = { ...design };
+    cur.savedAt = Date.now();
+  } else {
+    if (saved.length >= MAX_SAVED) return;
+    const c: SavedCar = { id: newId(), design: { ...design }, best: null, savedAt: Date.now() };
+    saved.push(c);
+    currentId = c.id;
+  }
+  persistSaved();
+}
+
+function recordBest(time: number) {
+  const cur = currentSaved();
+  if (cur && sameCar(cur.design, design) && (cur.best === null || time < cur.best)) {
+    cur.best = time;
+    persistSaved();
+  }
 }
 
 function update(change: Partial<CarDesign>) {
@@ -747,6 +825,7 @@ bodyEl.addEventListener('click', (e) => {
   const ds = el.dataset;
   unlock();
   click();
+  if (!ds.del) confirmDelete = null;
   if (ds.group === 'level') {
     setLevel(ds.value as Level);
   } else if (ds.hear !== undefined) {
@@ -780,6 +859,51 @@ bodyEl.addEventListener('click', (e) => {
     } else {
       update({ [id]: !(design as unknown as Record<string, boolean>)[id] } as Partial<CarDesign>);
     }
+  } else if (ds.load) {
+    const c = saved.find((x) => x.id === ds.load);
+    if (c) {
+      currentId = c.id;
+      design = { ...c.design, driverName: design.driverName };
+      saveDesign(design);
+      persistSaved();
+      shareUrl = '';
+      rebuildGarageCar();
+      renderPanel();
+    }
+  } else if (ds.del) {
+    if (confirmDelete !== ds.del) {
+      confirmDelete = ds.del;
+    } else {
+      saved = saved.filter((x) => x.id !== ds.del);
+      if (currentId === ds.del) currentId = null;
+      confirmDelete = null;
+      persistSaved();
+    }
+    renderPanel();
+    return;
+  } else if (ds.act === 'save' || ds.act === 'saveNew') {
+    saveCar(ds.act === 'saveNew');
+    renderPanel();
+  } else if (ds.act === 'newCar') {
+    currentId = null;
+    persistSaved();
+    shareUrl = '';
+    update({ ...defaultDesign(), driverName: design.driverName, carName: 'New car' });
+    tab = 'shape';
+    renderPanel();
+  } else if (ds.act === 'share') {
+    shareUrl = `${location.href.split('#')[0]}#${encodeCar(design)}`;
+    renderPanel();
+  } else if (ds.act === 'copy') {
+    navigator.clipboard?.writeText(shareUrl).then(
+      () => {
+        el.textContent = 'Copied!';
+      },
+      () => {
+        (bodyEl.querySelector('.share input') as HTMLInputElement | null)?.select();
+      },
+    );
+    return;
   } else if (ds.act === 'autofill') {
     update({ weights: fillWeight(design, REAR_FIRST).weights });
   } else if (ds.act === 'clear') {
@@ -802,7 +926,7 @@ function showWelcome() {
     <h2>🏁 Welcome to Derby Lab!</h2>
     <p class="sub">Build a derby car, race it, and find out what makes it fast.</p>
     <div class="field">What's your racer name?<input id="wName" maxlength="16" placeholder="Your name"></div>
-    <div class="field">Name your car<input id="wCar" maxlength="18" placeholder="Like Thunder Bolt"></div>
+    <div class="field">Name your car<input id="wCar" maxlength="18" placeholder="Like Thunder Bolt" value="${esc(design.carName)}"></div>
     <p class="hint">Names are saved only on this device.</p>
     <div class="field">What grade are you in?</div>
     <div class="choices grade">
@@ -832,6 +956,42 @@ function showWelcome() {
     saveDesign(design);
     w.hidden = true;
     renderPanel();
+  });
+}
+
+function showSharedCar(car: CarDesign) {
+  const w = $('#welcome');
+  w.innerHTML = `<div class="card">
+    <h2>🎁 A friend shared a car!</h2>
+    <div class="shared-preview">${shapeIcon(car.shape, car.color)}</div>
+    <p class="sub"><b>${esc(car.carName)}</b> · ${SHAPES[car.shape].label} · ${carProperties(car).massOz.toFixed(2)} oz</p>
+    <p class="hint">Add it to your garage to look inside, race it, or change it.</p>
+    <div class="actions"><button class="btn" id="sNo">No thanks</button><button class="btn btn-go" id="sYes">Add to my garage</button></div></div>`;
+  w.hidden = false;
+  const clearHash = () => {
+    try {
+      history.replaceState(null, '', location.href.split('#')[0]);
+    } catch {
+      // ignore: some embedded viewers block this
+    }
+  };
+  $('#sNo').addEventListener('click', () => {
+    clearHash();
+    w.hidden = true;
+    if (!design.driverName) showWelcome();
+  });
+  $('#sYes').addEventListener('click', () => {
+    unlock();
+    clearHash();
+    design = { ...car, driverName: design.driverName };
+    saveDesign(design);
+    currentId = null;
+    saveCar(true);
+    rebuildGarageCar();
+    tab = 'cars';
+    renderPanel();
+    w.hidden = true;
+    if (!design.driverName) showWelcome();
   });
 }
 
@@ -898,5 +1058,7 @@ rebuildGarageCar();
 renderPanel();
 enterGarage();
 resize();
-if (!design.driverName) showWelcome();
+const incoming = decodeCar(location.hash);
+if (incoming) showSharedCar(incoming);
+else if (!design.driverName) showWelcome();
 requestAnimationFrame(frame);
