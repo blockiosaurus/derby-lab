@@ -38,3 +38,12 @@ describe('physics', () => {
     for (const r of rivals()) expect(carProperties(r).massOz).toBeLessThanOrEqual(5);
   });
 });
+
+import { proCar } from '../src/rivals';
+describe('the Pro', () => {
+  it('is legal and beats every regular rival', () => {
+    const pro = proCar(new Set());
+    expect(carProperties(pro).massOz).toBeLessThanOrEqual(5);
+    for (const r of rivals()) expect(time(pro)).toBeLessThan(time(r));
+  });
+});

@@ -18,18 +18,24 @@ import {
   BODY_LENGTH,
   FRONT_AXLE_X,
   IN_TO_M,
+  PALETTE,
+  LOCKED_COLORS,
+  DECALS,
+  Decal,
 } from './car';
 import { buildCarMesh, CarMesh } from './carMesh';
 import { Track } from './track';
 import { buildTrackMesh, TrackMesh } from './trackMesh';
 import { simulate, noseAt, RaceTrace } from './physics';
 import { checkRules, LOCAL_RULES, LocalRuleId, MAX_WEIGHT_OZ } from './rules';
-import { rivals, fillWeight, REAR_FIRST } from './rivals';
+import { rivals, fillWeight, REAR_FIRST, proCar } from './rivals';
+import { loadStats, bump, earned, UNLOCKS, Unlock } from './progress';
 import { topTips, Tip } from './tips';
 import { LESSONS, energySlices, Level } from './lessons';
 import { unlock, setMuted, isMuted, countBeep, gateClack, startRumble, setRumble, stopRumble, cheer, fanfare, click, say, stopSpeech } from './sound';
 import { confetti } from './confetti';
-import { loadDesign, saveDesign, loadRules, saveRules, loadLevel, saveLevel, loadMuted, saveMuted } from './storage';
+import { loadDesign, saveDesign, loadRules, saveRules, loadLevel, saveLevel, loadMuted, saveMuted, loadSaved, saveSaved, loadCurrentId, saveCurrentId, SavedCar, MAX_SAVED } from './storage';
+import { encodeCar, decodeCar } from './share';
 
 // ---------- State ----------
 let design: CarDesign = loadDesign() ?? defaultDesign();
@@ -37,7 +43,11 @@ const rules: Set<LocalRuleId> = loadRules();
 let level: Level = loadLevel() ?? 'older';
 const firstVisit = loadLevel() === null;
 setMuted(loadMuted());
-type TabId = 'shape' | 'weight' | 'paint' | 'tune' | 'rules';
+type TabId = 'shape' | 'weight' | 'paint' | 'tune' | 'rules' | 'cars';
+let saved: SavedCar[] = loadSaved();
+let currentId: string | null = loadCurrentId();
+let shareUrl = '';
+let confirmDelete: string | null = null;
 let tab: TabId = 'shape';
 let xray = false;
 
@@ -177,8 +187,30 @@ interface Racer {
   mesh: CarMesh;
   lane: number;
   trace: RaceTrace;
+  /** The kid using the app in a quick race or Pro challenge (the camera follows this car). */
   isPlayer: boolean;
+  /** Any human-entered car (highlighted on the board). */
+  human: boolean;
 }
+
+type RaceKind = 'quick' | 'pro' | 'tournament';
+let raceKind: RaceKind = 'quick';
+interface Entry {
+  driver: string;
+  design: CarDesign;
+  human: boolean;
+}
+interface Tournament {
+  entries: Entry[];
+  heat: number;
+  totals: number[];
+  heats: number[][]; // heats[h][entryIndex] = time
+}
+let tourney: Tournament | null = null;
+const HEATS = 4;
+const stats = loadStats();
+let newUnlocks: Unlock[] = [];
+let resultsCounted = false;
 let racers: Racer[] = [];
 let raceClock = 0;
 let raceSpeed = 1;
@@ -216,15 +248,30 @@ function setupRace() {
     raceScene.remove(r.mesh.group);
     r.mesh.dispose();
   }
-  const field = [design, ...rivals()];
-  const lanes = shuffle([0, 1, 2, 3]);
-  racers = field.map((d, i) => {
-    const mesh = buildCarMesh(d);
-    raceScene.add(mesh.group);
-    // Rivals vary a little from race to race; your car runs the same every time, so experiments are fair.
-    const luck = i === 0 ? 1 : 1 + (Math.random() - 0.5) * 0.04;
-    return { design: d, mesh, lane: lanes[i], trace: simulate(d, track, { luck }), isPlayer: i === 0 };
-  });
+  resultsCounted = false;
+  if (raceKind === 'tournament' && tourney) {
+    // Every car runs once in every lane, like a real derby. Total time decides the winner.
+    const t = tourney;
+    racers = t.entries.map((e, i) => {
+      const mesh = buildCarMesh(e.design);
+      raceScene.add(mesh.group);
+      const luck = 1 + (Math.random() - 0.5) * 0.02;
+      const lane = (i + t.heat) % 4;
+      return { design: e.design, mesh, lane, trace: simulate(e.design, track, { luck }), isPlayer: false, human: e.human };
+    });
+  } else {
+    const others = rivals();
+    if (raceKind === 'pro') others[0] = proCar(rules);
+    const field = [design, ...others];
+    const lanes = shuffle([0, 1, 2, 3]);
+    racers = field.map((d, i) => {
+      const mesh = buildCarMesh(d);
+      raceScene.add(mesh.group);
+      // Rivals vary a little from race to race; your car runs the same every time, so experiments are fair.
+      const luck = i === 0 ? 1 : 1 + (Math.random() - 0.5) * 0.04;
+      return { design: d, mesh, lane: lanes[i], trace: simulate(d, track, { luck }), isPlayer: i === 0, human: i === 0 };
+    });
+  }
   racers.forEach((r) => placeCar(r, 0.05));
 }
 
@@ -242,8 +289,16 @@ function startCountdown() {
   renderBoard();
 }
 
-function playerRacer() {
-  return racers.find((r) => r.isPlayer)!;
+function playerRacer(): Racer {
+  const me = racers.find((r) => r.isPlayer);
+  if (me) return me;
+  // Tournament: follow whoever is in front.
+  return racers.reduce((a, b) => {
+    const fa = a.trace.finishTime <= raceClock;
+    const fb = b.trace.finishTime <= raceClock;
+    if (fa || fb) return fa && fb ? (a.trace.finishTime <= b.trace.finishTime ? a : b) : fa ? a : b;
+    return noseAt(a.trace, raceClock).s >= noseAt(b.trace, raceClock).s ? a : b;
+  });
 }
 
 function updateRaceCamera(dt: number) {
@@ -297,8 +352,8 @@ function renderBoard() {
   boardEl.innerHTML = sorted
     .map((r, i) => {
       const done = r.trace.finishTime <= raceClock;
-      const name = r.isPlayer ? design.carName || 'You' : r.design.carName;
-      return `<li class="${r.isPlayer ? 'me' : ''}"><span class="place">${i + 1}</span><span class="dot" style="background:${r.design.color}"></span>${esc(name)}<span class="t">${done ? r.trace.finishTime.toFixed(3) : ''}</span></li>`;
+      const name = r.design.carName || 'Your car';
+      return `<li class="${r.human ? 'me' : ''}"><span class="place">${i + 1}</span><span class="dot" style="background:${r.design.color}"></span>${esc(name)}<span class="t">${done ? r.trace.finishTime.toFixed(3) : ''}</span></li>`;
     })
     .join('');
 }
@@ -346,7 +401,7 @@ function announce(text: string, speak = false) {
   if (speak) say(text, { rate: 1.15, pitch: 1.0 });
 }
 
-const carLabel = (r: Racer) => (r.isPlayer ? design.carName || 'Your car' : r.design.carName);
+const carLabel = (r: Racer) => r.design.carName || 'Your car';
 let leader: Racer | null = null;
 let lastLeadCall = 0;
 let winnerCalled = false;
@@ -362,8 +417,8 @@ function raceEvents() {
     if (finished.length) {
       winnerCalled = true;
       const w = finished.sort((a, b) => a.trace.finishTime - b.trace.finishTime)[0];
-      cheer(w.isPlayer);
-      if (w.isPlayer) {
+      cheer(w.human);
+      if (w.human) {
         fanfare();
         confetti();
         announce(`${carLabel(w)} wins!`, true);
@@ -387,17 +442,40 @@ const medals = ['🥇', '🥈', '🥉', '4th'];
 let experiment: { label: string; before: number } | null = null;
 let lastTips: Tip[] = [];
 
+function unlockBanner(): string {
+  if (!newUnlocks.length) return '';
+  return `<div class="unlock">🎉 <b>You unlocked ${newUnlocks.map((u) => u.label).join(' and ')}!</b> Find ${newUnlocks.length > 1 ? 'them' : 'it'} on the Paint tab.</div>`;
+}
+
 function showResults() {
+  if (raceKind === 'tournament') {
+    showHeatResults();
+    return;
+  }
   const order = [...racers].sort((a, b) => a.trace.finishTime - b.trace.finishTime);
   const me = playerRacer();
   const place = order.indexOf(me);
   const young = level === 'young';
+  const pro = raceKind === 'pro' ? racers.find((r) => !r.isPlayer && r.design.carName === 'The Pro') : undefined;
+  const beatPro = !!pro && me.trace.finishTime < pro.trace.finishTime;
+  if (!resultsCounted) {
+    resultsCounted = true;
+    newUnlocks = bump(stats, { races: 1, wins: place === 0 ? 1 : 0, proBeaten: beatPro ? 1 : 0 });
+  }
+  const challenge = pro
+    ? `<div class="compare ${beatPro ? 'up' : 'down'}"><b>${beatPro ? '🏆 You beat the Pro!' : 'The Pro won this time.'}</b>${
+        beatPro
+          ? `Your car was ${(pro.trace.finishTime - me.trace.finishTime).toFixed(3)} s faster than a car with every trick.`
+          : `The Pro was ${(me.trace.finishTime - pro.trace.finishTime).toFixed(3)} s faster. Use the ideas below to close the gap!`
+      }</div>`
+    : '';
   const headline = ['You won!', 'Second place!', 'Third place!', 'Fourth place'][place];
   const sub =
     place === 0
       ? 'Your car was the fastest on the track.'
       : `${(me.trace.finishTime - order[0].trace.finishTime).toFixed(3)} s behind ${esc(order[0].design.carName)}.`;
   lastTips = topTips(design, track, rules, level === 'older');
+  recordBest(me.trace.finishTime);
   const p = carProperties(design);
   // Lesson: the idea behind the biggest improvement, or the energy lesson when the car is fully tuned.
   const top = lastTips[0];
@@ -416,13 +494,15 @@ function showResults() {
     <div class="card">
       <h2>${headline}</h2>
       <p class="sub">${sub}</p>
+      ${unlockBanner()}
+      ${challenge}
       ${compare}
       <table class="podium">${order
         .map(
           (r, i) =>
-            `<tr class="${r.isPlayer ? 'me' : ''}"><td class="place">${medals[i]}</td><td><b>${esc(
-              r.isPlayer ? design.carName || 'Your car' : r.design.carName,
-            )}</b><br><small>${esc(r.isPlayer ? design.driverName || 'You' : r.design.driverName)} · Lane ${r.lane + 1}</small></td><td class="time">${r.trace.finishTime.toFixed(3)} s</td></tr>`,
+            `<tr class="${r.human ? 'me' : ''}"><td class="place">${medals[i]}</td><td><b>${esc(carLabel(r))}</b><br><small>${esc(
+              r.design.driverName || 'You',
+            )} · Lane ${r.lane + 1}</small></td><td class="time">${r.trace.finishTime.toFixed(3)} s</td></tr>`,
         )
         .join('')}</table>
       <div class="stats">
@@ -490,12 +570,21 @@ resultsEl.addEventListener('click', (e) => {
   } else if (act === 'try' && lastTips[0]) {
     const tip = lastTips[0];
     experiment = { label: `Experiment: ${tip.title}`, before: playerRacer().trace.finishTime };
+    newUnlocks = bump(stats, { experiments: 1 });
+    if (newUnlocks.length) announce(`Unlocked ${newUnlocks.map((u) => u.label).join(' and ')}!`);
+    newUnlocks = [];
     design = { ...tip.variant, driverName: design.driverName, carName: design.carName };
     saveDesign(design);
     rebuildGarageCar();
     renderPanel();
     setupRace();
     startCountdown();
+  } else if (act === 'nextHeat' && tourney) {
+    tourney.heat++;
+    setupRace();
+    startCountdown();
+  } else if (act === 'final') {
+    showChampion();
   } else if (act === 'again') {
     setupRace();
     startCountdown();
@@ -516,6 +605,146 @@ $('#skipBtn').addEventListener('click', () => {
     countdownLeft = 0;
   }
 });
+
+// ---------- Family tournament ----------
+function standings(t: Tournament) {
+  return t.entries
+    .map((e, i) => ({ e, i, total: t.totals[i], heatsRun: t.heats.length }))
+    .sort((a, b) => a.total - b.total);
+}
+
+function showHeatResults() {
+  const t = tourney!;
+  if (!resultsCounted) {
+    resultsCounted = true;
+    t.heats[t.heat] = racers.map((r) => r.trace.finishTime);
+    t.heats[t.heat].forEach((time, i) => (t.totals[i] += time));
+  }
+  const heatOrder = racers.map((r, i) => ({ r, i })).sort((a, b) => a.r.trace.finishTime - b.r.trace.finishTime);
+  const last = t.heat === HEATS - 1;
+  const table = standings(t)
+    .map(
+      (row, place) =>
+        `<tr class="${row.e.human ? 'me' : ''}"><td class="place">${place + 1}</td><td><b>${esc(row.e.design.carName)}</b><br><small>${esc(row.e.driver)}</small></td><td class="time">${row.total.toFixed(3)} s</td></tr>`,
+    )
+    .join('');
+  resultsEl.innerHTML = `<div class="card">
+    <h2>Heat ${t.heat + 1} of ${HEATS}</h2>
+    <p class="sub">${esc(carLabel(heatOrder[0].r))} won this heat in ${heatOrder[0].r.trace.finishTime.toFixed(3)} s. Every car races once in every lane, and the lowest total time wins.</p>
+    <h3>Standings after ${t.heat + 1} heat${t.heat ? 's' : ''}</h3>
+    <table class="podium">${table}</table>
+    <div class="actions">
+      <button class="btn" data-act="replay">🎬 Replay</button>
+      ${last ? '<button class="btn btn-go" data-act="final">🏆 See the champion</button>' : '<button class="btn btn-go" data-act="nextHeat">Next heat ▶</button>'}
+    </div></div>`;
+  resultsEl.hidden = false;
+}
+
+function showChampion() {
+  const t = tourney!;
+  const rows = standings(t);
+  const champ = rows[0];
+  if (champ.e.human) {
+    newUnlocks = bump(stats, { tournamentsWon: 1 });
+    confetti();
+    fanfare();
+  } else newUnlocks = [];
+  cheer(true);
+  say(`${champ.e.driver} and ${champ.e.design.carName} are the champions!`);
+  resultsEl.innerHTML = `<div class="card">
+    <h2>🏆 ${esc(champ.e.driver)} wins!</h2>
+    <p class="sub">${esc(champ.e.design.carName)} had the lowest total time: ${champ.total.toFixed(3)} s over ${HEATS} heats.</p>
+    ${unlockBanner()}
+    <table class="podium">${rows
+      .map(
+        (row, place) =>
+          `<tr class="${row.e.human ? 'me' : ''}"><td class="place">${medals[place]}</td><td><b>${esc(row.e.design.carName)}</b><br><small>${esc(row.e.driver)}</small></td><td class="time">${row.total.toFixed(3)} s</td></tr>`,
+      )
+      .join('')}</table>
+    <div class="actions"><button class="btn btn-go" data-act="garage">Back to garage</button></div></div>`;
+  resultsEl.hidden = false;
+  tourney = null;
+}
+
+function showTournamentSetup() {
+  const w = $('#welcome');
+  const cars = [{ id: 'current', label: `${design.carName || 'This car'} (on the stand)`, design }, ...saved.map((c) => ({ id: c.id, label: c.design.carName || 'Unnamed car', design: c.design }))];
+  const options = cars.map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join('');
+  const row = (i: number, name: string) =>
+    `<div class="trow" data-row="${i}"><input class="tname" maxlength="16" placeholder="Racer ${i + 1}" value="${esc(name)}" aria-label="Racer ${i + 1} name"><select class="tcar" aria-label="Racer ${i + 1} car">${options}</select></div>`;
+  w.innerHTML = `<div class="card">
+    <h2>👨‍👩‍👧 Family tournament</h2>
+    <p class="sub">Up to 4 racers. Each picks a car from My Cars. Computer cars fill any empty lanes. Every car races in every lane, and the lowest total time wins.</p>
+    <div id="trows">${row(0, design.driverName)}</div>
+    <p class="hint">Tip: save more cars on the My Cars tab so everyone can have their own.</p>
+    <p class="terr" id="terr" hidden></p>
+    <div class="actions"><button class="btn btn-small" id="tAdd">+ Add racer</button></div>
+    <div class="actions"><button class="btn" id="tCancel">Cancel</button><button class="btn btn-go" id="tGo">Start tournament</button></div></div>`;
+  w.hidden = false;
+  const rowsEl = $('#trows');
+  $('#tAdd').addEventListener('click', () => {
+    const n = rowsEl.children.length;
+    if (n >= 4) return;
+    rowsEl.insertAdjacentHTML('beforeend', row(n, ''));
+    const sel = rowsEl.lastElementChild!.querySelector('select')!;
+    sel.selectedIndex = Math.min(n, cars.length - 1);
+    if (rowsEl.children.length >= 4) ($('#tAdd') as HTMLButtonElement).disabled = true;
+  });
+  $('#tCancel').addEventListener('click', () => (w.hidden = true));
+  $('#tGo').addEventListener('click', () => {
+    unlock();
+    const entries: Entry[] = [];
+    const err = $('#terr');
+    for (const r of Array.from(rowsEl.children)) {
+      const name = (r.querySelector('.tname') as HTMLInputElement).value.trim() || `Racer ${entries.length + 1}`;
+      const car = cars.find((c) => c.id === (r.querySelector('.tcar') as HTMLSelectElement).value)!;
+      const bad = checkRules(car.design, rules).filter((c) => !c.ok);
+      if (bad.length) {
+        err.textContent = `${car.label} breaks a rule: ${bad[0].label}. Fix it in the garage first.`;
+        err.hidden = false;
+        return;
+      }
+      entries.push({ driver: name, design: { ...car.design, driverName: name }, human: true });
+    }
+    for (const rival of rivals()) {
+      if (entries.length >= 4) break;
+      entries.push({ driver: rival.driverName, design: rival, human: false });
+    }
+    tourney = { entries, heat: 0, totals: entries.map(() => 0), heats: [] };
+    raceKind = 'tournament';
+    w.hidden = true;
+    enterRace();
+  });
+}
+
+function showRaceMenu() {
+  const w = $('#welcome');
+  w.innerHTML = `<div class="card">
+    <h2>Pick a race</h2>
+    <div class="menu">
+      <button class="menu-item" data-kind="quick"><span>🏁</span><b>Quick race</b><small>Race 3 computer cars.</small></button>
+      <button class="menu-item" data-kind="pro"><span>🏆</span><b>Beat the Pro</b><small>Can you beat a car with every trick?${stats.proBeaten ? ' You have done it!' : ''}</small></button>
+      <button class="menu-item" data-kind="tournament"><span>👨‍👩‍👧</span><b>Family tournament</b><small>Up to 4 racers, every car in every lane.</small></button>
+    </div>
+    <div class="actions"><button class="btn" id="mCancel">Back</button></div></div>`;
+  w.hidden = false;
+  if (level === 'young') say('Pick a race!');
+  w.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) =>
+    b.addEventListener('click', () => {
+      unlock();
+      click();
+      const kind = b.dataset.kind as RaceKind;
+      if (kind === 'tournament') {
+        showTournamentSetup();
+        return;
+      }
+      raceKind = kind;
+      w.hidden = true;
+      enterRace();
+    }),
+  );
+  $('#mCancel').addEventListener('click', () => (w.hidden = true));
+}
 
 // ---------- Mode switching ----------
 let mode: 'garage' | 'race' = 'garage';
@@ -560,7 +789,7 @@ $('#raceBtn').addEventListener('click', () => {
     renderPanel();
     return;
   }
-  enterRace();
+  showRaceMenu();
 });
 
 // ---------- Panel ----------
@@ -570,6 +799,7 @@ const TABS: { id: TabId; label: string; ico: string }[] = [
   { id: 'paint', label: 'Paint', ico: '🎨' },
   { id: 'tune', label: 'Tune', ico: '🔧' },
   { id: 'rules', label: 'Rules', ico: '📋' },
+  { id: 'cars', label: 'My Cars', ico: '🏎️' },
 ];
 
 const tabsEl = $('#tabs');
@@ -578,9 +808,10 @@ const meterEl = $('#weightMeter');
 const raceBtn = $<HTMLButtonElement>('#raceBtn');
 const xrayEl = $('#xrayToggle');
 
-const COLORS = ['#e63946', '#fb5607', '#ffbe0b', '#2a9d8f', '#3a86ff', '#8338ec', '#ff006e', '#22223b', '#ffffff', '#6c757d'];
+const COLORS = PALETTE;
+const DECAL_LABELS: Record<Decal, string> = { none: 'None', stars: 'Stars', flames: 'Flames', bolt: 'Lightning' };
 
-function shapeIcon(id: ShapeId): string {
+function shapeIcon(id: ShapeId, color = design.color): string {
   const s = SHAPES[id];
   const pts: string[] = [];
   const W = 100;
@@ -593,7 +824,7 @@ function shapeIcon(id: ShapeId): string {
     pts.push(`${x * sc},${H - h * sc}`);
   }
   pts.push(`${W},${H}`);
-  return `<svg viewBox="-2 0 104 46" aria-hidden="true"><polygon points="${pts.join(' ')}" fill="${design.color}" stroke="#22223b" stroke-width="1.5"/><circle cx="${FRONT_AXLE_X * sc}" cy="${H}" r="5" fill="#222"/><circle cx="${(FRONT_AXLE_X + 4.375) * sc}" cy="${H}" r="5" fill="#222"/></svg>`;
+  return `<svg viewBox="-2 0 104 46" aria-hidden="true"><polygon points="${pts.join(' ')}" fill="${color}" stroke="#22223b" stroke-width="1.5"/><circle cx="${FRONT_AXLE_X * sc}" cy="${H}" r="5" fill="#222"/><circle cx="${(FRONT_AXLE_X + 4.375) * sc}" cy="${H}" r="5" fill="#222"/></svg>`;
 }
 
 function choice(group: string, value: string, label: string, pressed: boolean, sub = '', disabled = false) {
@@ -638,12 +869,25 @@ function renderPanel() {
         ${p.comX.toFixed(2)} in from the nose. ${design.weights.every((w) => w === 0) ? 'Add some weights and watch it move!' : p.comX > 4.5 ? 'Nice! Weight toward the tail helps your car go faster.' : 'Try moving weight toward the tail.'}</div>
       <div class="actions"><button class="btn btn-small" data-act="autofill">Fill to 5 oz</button><button class="btn btn-small" data-act="clear">Remove all</button></div>`;
   } else if (tab === 'paint') {
+    const have = earned(stats);
+    const swatches = (field: 'color' | 'accent') =>
+      COLORS.map((c) => {
+        const u = UNLOCKS.find((x) => x.value === c);
+        const locked = LOCKED_COLORS.has(c) && !have.has(c);
+        return `<button class="swatch ${locked ? 'locked' : ''}" style="background:${c}" data-color="${field}" data-value="${c}" aria-pressed="${design[field] === c}" aria-label="${locked ? `Locked: ${u?.how}` : `color ${c}`}" title="${locked ? `🔒 ${u?.how}` : ''}" ${locked ? 'disabled' : ''}></button>`;
+      }).join('');
     html = `<div class="field">Racer name<input data-field="driverName" maxlength="16" value="${esc(design.driverName)}" placeholder="Your name"></div>
       <div class="field">Car name<input data-field="carName" maxlength="18" value="${esc(design.carName)}" placeholder="Name your car"></div>
       <p class="hint">Names are saved only on this device.</p>
       <h3>Racer level</h3><div class="choices">${choice('level', 'young', 'Grades K-3', level === 'young', 'big buttons, read aloud')}${choice('level', 'older', 'Grades 4-8', level === 'older', 'expert tuning, more physics')}</div>
-      <h3>Body color</h3><div class="swatches">${COLORS.map((c) => `<button class="swatch" style="background:${c}" data-color="color" data-value="${c}" aria-pressed="${design.color === c}" aria-label="color ${c}"></button>`).join('')}</div>
-      <h3>Stripe color</h3><div class="swatches">${COLORS.map((c) => `<button class="swatch" style="background:${c}" data-color="accent" data-value="${c}" aria-pressed="${design.accent === c}" aria-label="stripe ${c}"></button>`).join('')}</div>
+      <h3>Body color</h3><div class="swatches">${swatches('color')}</div>
+      <h3>Stripe color</h3><div class="swatches">${swatches('accent')}</div>
+      <h3>Decals</h3><div class="choices">${DECALS.map((dc) => {
+        const u = UNLOCKS.find((x) => x.value === dc);
+        const locked = !!u && !have.has(dc);
+        return choice('decal', dc, (locked ? '🔒 ' : '') + DECAL_LABELS[dc], design.decal === dc, locked ? u!.how : '', locked);
+      }).join('')}</div>
+      <p class="hint">Win races and try experiments to unlock more paint and decals.</p>
       <h3>Car number</h3><div class="stepper"><button data-num="-1" aria-label="Lower number">−</button><output>${design.number}</output><button data-num="1" aria-label="Higher number">+</button></div>`;
   } else if (tab === 'tune') {
     html = `<h3>Axles</h3><p class="hint">The nails your wheels spin on. Smoother means less friction.</p>
@@ -660,6 +904,8 @@ function renderPanel() {
             ${toggle('raisedWheel', 'Raise one front wheel', rules.has('fourWheels') ? 'Not allowed by your pack rules.' : 'Ride on three wheels.', design.raisedWheel, rules.has('fourWheels') && !design.raisedWheel)}`
           : `<p class="hint" style="margin-top:14px">Older racers (grades 4-8) can also tune wheels and alignment. Change your level on the Paint tab.</p>`
       }`;
+  } else if (tab === 'cars') {
+    html = renderCarsTab();
   } else {
     html = `<h3>Official rules</h3>${checks
       .slice(0, 3)
@@ -691,6 +937,7 @@ const TAB_HINTS: Record<TabId, string> = {
   paint: 'Pick colors for your car, and a number!',
   tune: 'Make the axles smooth and slippery so your wheels spin fast.',
   rules: 'These are the rules. Every car has to follow them to race.',
+  cars: 'Save your car here, or share it with a friend!',
 };
 
 function setLevel(l: Level) {
@@ -698,6 +945,73 @@ function setLevel(l: Level) {
   saveLevel(l);
   app.classList.toggle('young', l === 'young');
   renderPanel();
+}
+
+const sameCar = (a: CarDesign, b: CarDesign) =>
+  JSON.stringify({ ...a, driverName: '' }) === JSON.stringify({ ...b, driverName: '' });
+
+function currentSaved(): SavedCar | undefined {
+  return saved.find((c) => c.id === currentId);
+}
+
+function renderCarsTab(): string {
+  const cur = currentSaved();
+  const isSaved = cur && sameCar(cur.design, design);
+  const list = saved
+    .map((c) => {
+      const active = c.id === currentId;
+      return `<div class="saved ${active ? 'active' : ''}">
+        <div class="saved-ico">${shapeIcon(c.design.shape, c.design.color)}</div>
+        <div class="saved-txt"><b>${esc(c.design.carName || 'Unnamed car')}</b><span>${c.best ? 'Best: ' + c.best.toFixed(3) + ' s' : 'Not raced yet'}${active ? ' · on the stand' : ''}</span></div>
+        ${active ? '' : `<button class="btn btn-small" data-load="${c.id}">Load</button>`}
+        <button class="btn btn-small ${confirmDelete === c.id ? 'danger' : ''}" data-del="${c.id}" aria-label="Delete ${esc(c.design.carName)}">${confirmDelete === c.id ? 'Sure?' : '🗑'}</button>
+      </div>`;
+    })
+    .join('');
+  return `<h3>This car</h3>
+    <p class="hint">${isSaved ? 'Saved! Changes you make are not saved until you tap Save again.' : cur ? 'You changed this car since you saved it.' : 'This car is not saved yet.'}</p>
+    <div class="actions" style="margin-top:0">
+      <button class="btn btn-go btn-small" data-act="save" ${isSaved ? 'disabled' : ''}>💾 ${cur ? 'Save changes' : 'Save car'}</button>
+      <button class="btn btn-small" data-act="saveNew" ${saved.length >= MAX_SAVED ? 'disabled' : ''}>Save as new</button>
+      <button class="btn btn-small" data-act="newCar">✨ Start a new car</button>
+    </div>
+    <h3>Share with a friend</h3>
+    <p class="hint">Makes a link with your car's design and name. Your own name is not included.</p>
+    <button class="btn btn-small" data-act="share">🔗 Get share link</button>
+    ${shareUrl ? `<div class="share"><input readonly value="${esc(shareUrl)}" aria-label="Share link" onfocus="this.select()"><button class="btn btn-small" data-act="copy">Copy</button></div>` : ''}
+    <h3>My garage (${saved.length}/${MAX_SAVED})</h3>
+    ${list || '<p class="hint">Saved cars show up here.</p>'}`;
+}
+
+function persistSaved() {
+  saveSaved(saved);
+  saveCurrentId(currentId);
+}
+
+function newId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function saveCar(asNew: boolean) {
+  const cur = currentSaved();
+  if (cur && !asNew) {
+    cur.design = { ...design };
+    cur.savedAt = Date.now();
+  } else {
+    if (saved.length >= MAX_SAVED) return;
+    const c: SavedCar = { id: newId(), design: { ...design }, best: null, savedAt: Date.now() };
+    saved.push(c);
+    currentId = c.id;
+  }
+  persistSaved();
+}
+
+function recordBest(time: number) {
+  const cur = currentSaved();
+  if (cur && sameCar(cur.design, design) && (cur.best === null || time < cur.best)) {
+    cur.best = time;
+    persistSaved();
+  }
 }
 
 function update(change: Partial<CarDesign>) {
@@ -747,6 +1061,7 @@ bodyEl.addEventListener('click', (e) => {
   const ds = el.dataset;
   unlock();
   click();
+  if (!ds.del) confirmDelete = null;
   if (ds.group === 'level') {
     setLevel(ds.value as Level);
   } else if (ds.hear !== undefined) {
@@ -780,6 +1095,51 @@ bodyEl.addEventListener('click', (e) => {
     } else {
       update({ [id]: !(design as unknown as Record<string, boolean>)[id] } as Partial<CarDesign>);
     }
+  } else if (ds.load) {
+    const c = saved.find((x) => x.id === ds.load);
+    if (c) {
+      currentId = c.id;
+      design = { ...c.design, driverName: design.driverName };
+      saveDesign(design);
+      persistSaved();
+      shareUrl = '';
+      rebuildGarageCar();
+      renderPanel();
+    }
+  } else if (ds.del) {
+    if (confirmDelete !== ds.del) {
+      confirmDelete = ds.del;
+    } else {
+      saved = saved.filter((x) => x.id !== ds.del);
+      if (currentId === ds.del) currentId = null;
+      confirmDelete = null;
+      persistSaved();
+    }
+    renderPanel();
+    return;
+  } else if (ds.act === 'save' || ds.act === 'saveNew') {
+    saveCar(ds.act === 'saveNew');
+    renderPanel();
+  } else if (ds.act === 'newCar') {
+    currentId = null;
+    persistSaved();
+    shareUrl = '';
+    update({ ...defaultDesign(), driverName: design.driverName, carName: 'New car' });
+    tab = 'shape';
+    renderPanel();
+  } else if (ds.act === 'share') {
+    shareUrl = `${location.href.split('#')[0]}#${encodeCar(design)}`;
+    renderPanel();
+  } else if (ds.act === 'copy') {
+    navigator.clipboard?.writeText(shareUrl).then(
+      () => {
+        el.textContent = 'Copied!';
+      },
+      () => {
+        (bodyEl.querySelector('.share input') as HTMLInputElement | null)?.select();
+      },
+    );
+    return;
   } else if (ds.act === 'autofill') {
     update({ weights: fillWeight(design, REAR_FIRST).weights });
   } else if (ds.act === 'clear') {
@@ -802,7 +1162,7 @@ function showWelcome() {
     <h2>🏁 Welcome to Derby Lab!</h2>
     <p class="sub">Build a derby car, race it, and find out what makes it fast.</p>
     <div class="field">What's your racer name?<input id="wName" maxlength="16" placeholder="Your name"></div>
-    <div class="field">Name your car<input id="wCar" maxlength="18" placeholder="Like Thunder Bolt"></div>
+    <div class="field">Name your car<input id="wCar" maxlength="18" placeholder="Like Thunder Bolt" value="${esc(design.carName)}"></div>
     <p class="hint">Names are saved only on this device.</p>
     <div class="field">What grade are you in?</div>
     <div class="choices grade">
@@ -832,6 +1192,42 @@ function showWelcome() {
     saveDesign(design);
     w.hidden = true;
     renderPanel();
+  });
+}
+
+function showSharedCar(car: CarDesign) {
+  const w = $('#welcome');
+  w.innerHTML = `<div class="card">
+    <h2>🎁 A friend shared a car!</h2>
+    <div class="shared-preview">${shapeIcon(car.shape, car.color)}</div>
+    <p class="sub"><b>${esc(car.carName)}</b> · ${SHAPES[car.shape].label} · ${carProperties(car).massOz.toFixed(2)} oz</p>
+    <p class="hint">Add it to your garage to look inside, race it, or change it.</p>
+    <div class="actions"><button class="btn" id="sNo">No thanks</button><button class="btn btn-go" id="sYes">Add to my garage</button></div></div>`;
+  w.hidden = false;
+  const clearHash = () => {
+    try {
+      history.replaceState(null, '', location.href.split('#')[0]);
+    } catch {
+      // ignore: some embedded viewers block this
+    }
+  };
+  $('#sNo').addEventListener('click', () => {
+    clearHash();
+    w.hidden = true;
+    if (!design.driverName) showWelcome();
+  });
+  $('#sYes').addEventListener('click', () => {
+    unlock();
+    clearHash();
+    design = { ...car, driverName: design.driverName };
+    saveDesign(design);
+    currentId = null;
+    saveCar(true);
+    rebuildGarageCar();
+    tab = 'cars';
+    renderPanel();
+    w.hidden = true;
+    if (!design.driverName) showWelcome();
   });
 }
 
@@ -898,5 +1294,7 @@ rebuildGarageCar();
 renderPanel();
 enterGarage();
 resize();
-if (!design.driverName) showWelcome();
+const incoming = decodeCar(location.hash);
+if (incoming) showSharedCar(incoming);
+else if (!design.driverName) showWelcome();
 requestAnimationFrame(frame);
