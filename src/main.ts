@@ -39,6 +39,7 @@ import { confetti } from './confetti';
 import { loadDesign, saveDesign, loadRules, saveRules, loadLevel, saveLevel, loadMuted, saveMuted, loadSaved, saveSaved, loadCurrentId, saveCurrentId, SavedCar, MAX_SAVED } from './storage';
 import { encodeCar, decodeCar } from './share';
 import { carIcon } from './art';
+import { icon, IconName, shapeIcon as shapeSilhouette } from './icons';
 import { openLab, LabTab } from './labUi';
 import { isLabCar, normalizeDesign } from './lab';
 
@@ -516,9 +517,9 @@ function showResults() {
       </div>
       <div class="lesson">
         <div class="lesson-head"><span class="bulb">💡</span><h3>${lesson.title}</h3>
-          <button class="btn btn-small" data-act="hear" aria-label="Read it to me">🔊</button></div>
+          <button class="btn btn-small" data-act="hear" aria-label="Read it to me">${icon('sound')}</button></div>
         <p>${young ? lesson.young : lesson.older}</p>
-        ${top ? `<div class="tryit"><span>This could save about <b>${top.saves.toFixed(top.saves >= 0.01 ? 2 : 3)} s</b>.</span><button class="btn btn-go btn-small" data-act="try">🧪 ${lesson.tryIt}</button></div>` : ''}
+        ${top ? `<div class="tryit"><span>This could save about <b>${top.saves.toFixed(top.saves >= 0.01 ? 2 : 3)} s</b>.</span><button class="btn btn-go btn-small" data-act="try">${icon('flask')}${lesson.tryIt}</button></div>` : ''}
       </div>
       <div class="energy">
         <h3>${young ? 'Where your energy went' : 'Energy budget (start to finish)'}</h3>
@@ -541,9 +542,9 @@ function showResults() {
           : ''
       }
       <div class="actions">
-        <button class="btn" data-act="replay">🎬 Slow-mo replay</button>
-        <button class="btn btn-alt" data-act="again">Race again</button>
-        <button class="btn btn-go" data-act="garage">Back to garage</button>
+        <button class="btn" data-act="replay">${icon('snail')}Slow-mo replay</button>
+        <button class="btn btn-alt" data-act="again">${icon('again')}Race again</button>
+        <button class="btn btn-go" data-act="garage">${icon('garage')}Back to garage</button>
       </div>
     </div>`;
   resultsEl.hidden = false;
@@ -598,6 +599,7 @@ resultsEl.addEventListener('click', (e) => {
   }
 });
 
+$('#skipBtn').innerHTML = `${icon('skip')}Skip`;
 $('#skipBtn').addEventListener('click', () => {
   if (racePhase === 'replay' || racePhase === 'running') {
     raceClock = Math.max(...racers.map((r) => r.trace.finishTime)) + 0.01;
@@ -639,8 +641,8 @@ function showHeatResults() {
     <h3>Standings after ${t.heat + 1} heat${t.heat ? 's' : ''}</h3>
     <table class="podium">${table}</table>
     <div class="actions">
-      <button class="btn" data-act="replay">🎬 Replay</button>
-      ${last ? '<button class="btn btn-go" data-act="final">🏆 See the champion</button>' : '<button class="btn btn-go" data-act="nextHeat">Next heat ▶</button>'}
+      <button class="btn" data-act="replay">${icon('movie')}Replay</button>
+      ${last ? `<button class="btn btn-go" data-act="final">${icon('trophy')}See the champion</button>` : `<button class="btn btn-go" data-act="nextHeat">${icon('next')}Next heat</button>`}
     </div></div>`;
   resultsEl.hidden = false;
 }
@@ -666,7 +668,7 @@ function showChampion() {
           `<tr class="${row.e.human ? 'me' : ''}"><td class="place">${medals[place]}</td><td><b>${esc(row.e.design.carName)}</b><br><small>${esc(row.e.driver)}</small></td><td class="time">${row.total.toFixed(3)} s</td></tr>`,
       )
       .join('')}</table>
-    <div class="actions"><button class="btn btn-go" data-act="garage">Back to garage</button></div></div>`;
+    <div class="actions"><button class="btn btn-go" data-act="garage">${icon('garage')}Back to garage</button></div></div>`;
   resultsEl.hidden = false;
   tourney = null;
 }
@@ -678,13 +680,13 @@ function showTournamentSetup() {
   const row = (i: number, name: string) =>
     `<div class="trow" data-row="${i}"><input class="tname" maxlength="16" placeholder="Racer ${i + 1}" value="${esc(name)}" aria-label="Racer ${i + 1} name"><select class="tcar" aria-label="Racer ${i + 1} car">${options}</select></div>`;
   w.innerHTML = `<div class="card">
-    <h2>👨‍👩‍👧 Family tournament</h2>
+    <h2>${icon('family')}Family tournament</h2>
     <p class="sub">Up to 4 racers. Each picks a car from My Cars. Computer cars fill any empty lanes. Every car races in every lane, and the lowest total time wins.</p>
     <div id="trows">${row(0, design.driverName)}</div>
     <p class="hint">Tip: save more cars on the My Cars tab so everyone can have their own.</p>
     <p class="terr" id="terr" hidden></p>
-    <div class="actions"><button class="btn btn-small" id="tAdd">+ Add racer</button></div>
-    <div class="actions"><button class="btn" id="tCancel">Cancel</button><button class="btn btn-go" id="tGo">Start tournament</button></div></div>`;
+    <div class="actions"><button class="btn btn-small" id="tAdd">${icon('personAdd')}Add racer</button></div>
+    <div class="actions"><button class="btn" id="tCancel">${icon('close')}Cancel</button><button class="btn btn-go" id="tGo">${icon('flag')}Start tournament</button></div></div>`;
   w.hidden = false;
   const rowsEl = $('#trows');
   $('#tAdd').addEventListener('click', () => {
@@ -727,11 +729,11 @@ function showRaceMenu() {
   w.innerHTML = `<div class="card">
     <h2>Pick a race</h2>
     <div class="menu">
-      <button class="menu-item" data-kind="quick"><span>🏁</span><b>Quick race</b><small>Race 3 computer cars.</small></button>
-      <button class="menu-item" data-kind="pro"><span>🏆</span><b>Beat the Pro</b><small>Can you beat a car with every trick?${stats.proBeaten ? ' You have done it!' : ''}</small></button>
-      <button class="menu-item" data-kind="tournament"><span>👨‍👩‍👧</span><b>Family tournament</b><small>Up to 4 racers, every car in every lane.</small></button>
+      <button class="menu-item" data-kind="quick"><span>${icon('flag')}</span><b>Quick race</b><small>Race 3 computer cars.</small></button>
+      <button class="menu-item" data-kind="pro"><span>${icon('trophy')}</span><b>Beat the Pro</b><small>Can you beat a car with every trick?${stats.proBeaten ? ' You have done it!' : ''}</small></button>
+      <button class="menu-item" data-kind="tournament"><span>${icon('family')}</span><b>Family tournament</b><small>Up to 4 racers, every car in every lane.</small></button>
     </div>
-    <div class="actions"><button class="btn" id="mCancel">Back</button></div></div>`;
+    <div class="actions"><button class="btn" id="mCancel">${icon('back')}Back</button></div></div>`;
   w.hidden = false;
   if (level === 'young') say('Pick a race!');
   w.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) =>
@@ -798,13 +800,13 @@ $('#raceBtn').addEventListener('click', () => {
 });
 
 // ---------- Panel ----------
-const TABS: { id: TabId; label: string; ico: string }[] = [
-  { id: 'shape', label: 'Shape', ico: '🚗' },
-  { id: 'weight', label: 'Weight', ico: '⚖️' },
-  { id: 'paint', label: 'Paint', ico: '🎨' },
-  { id: 'tune', label: 'Tune', ico: '🔧' },
-  { id: 'rules', label: 'Rules', ico: '📋' },
-  { id: 'cars', label: 'My Cars', ico: '🏎️' },
+const TABS: { id: TabId; label: string; ico: IconName }[] = [
+  { id: 'shape', label: 'Shape', ico: 'car' },
+  { id: 'weight', label: 'Weight', ico: 'weight' },
+  { id: 'paint', label: 'Paint', ico: 'brush' },
+  { id: 'tune', label: 'Tune', ico: 'wrench' },
+  { id: 'rules', label: 'Rules', ico: 'clipboard' },
+  { id: 'cars', label: 'My Cars', ico: 'garage' },
 ];
 
 const tabsEl = $('#tabs');
@@ -815,29 +817,29 @@ const xrayEl = $('#xrayToggle');
 
 const COLORS = PALETTE;
 const DECAL_LABELS: Record<Decal, string> = { none: 'None', stars: 'Stars', flames: 'Flames', bolt: 'Lightning' };
+const DECAL_ICONS: Record<Decal, IconName> = { none: 'none', stars: 'star', flames: 'flame', bolt: 'bolt' };
+const AXLE_ICONS: Record<AxlePrep, IconName> = { stock: 'axleStock', sanded: 'axleSanded', polished: 'axlePolished' };
+const WHEEL_ICONS: Record<WheelPrep, IconName> = { stock: 'wheel', sanded: 'wheelSanded', lightened: 'wheelLight' };
+const ALIGN_ICONS: Record<Alignment, IconName> = { straight: 'straight', railRider: 'railRider' };
+const RULE_ICONS: Record<LocalRuleId, IconName> = {
+  clearance: 'clearance',
+  wheelGap: 'wheelGap',
+  kitSlots: 'kitSlots',
+  fourWheels: 'fourWheels',
+  stockWheels: 'noLightWheels',
+  maxHeight: 'maxHeight',
+};
 
 function shapeIcon(id: PresetShape, color = design.color): string {
-  const s = SHAPES[id];
-  const pts: string[] = [];
-  const W = 100;
-  const H = 40;
-  const sc = W / BODY_LENGTH;
-  pts.push(`0,${H}`);
-  for (let i = 0; i <= 30; i++) {
-    const x = (i / 30) * BODY_LENGTH;
-    const h = s.profile(x) + (s.fin ? s.fin(x) : 0);
-    pts.push(`${x * sc},${H - h * sc}`);
-  }
-  pts.push(`${W},${H}`);
-  return `<svg viewBox="-2 0 104 46" aria-hidden="true"><polygon points="${pts.join(' ')}" fill="${color}" stroke="#22223b" stroke-width="1.5"/><circle cx="${FRONT_AXLE_X * sc}" cy="${H}" r="5" fill="#222"/><circle cx="${(FRONT_AXLE_X + 4.375) * sc}" cy="${H}" r="5" fill="#222"/></svg>`;
+  return shapeSilhouette(id, color);
 }
 
-function choice(group: string, value: string, label: string, pressed: boolean, sub = '', disabled = false) {
-  return `<button class="choice" data-group="${group}" data-value="${value}" aria-pressed="${pressed}" ${disabled ? 'disabled' : ''}>${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
+function choice(group: string, value: string, label: string, pressed: boolean, sub = '', disabled = false, ico?: IconName) {
+  return `<button class="choice${ico ? ' has-ico' : ''}" data-group="${group}" data-value="${value}" aria-pressed="${pressed}" ${disabled ? 'disabled' : ''}>${ico ? icon(ico, 'ico big') : ''}${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
 }
 
-function toggle(id: string, title: string, sub: string, on: boolean, disabled = false) {
-  return `<div class="toggle"><div class="txt"><b>${title}</b><span>${sub}</span></div><button class="switch" role="switch" data-toggle="${id}" aria-checked="${on}" aria-label="${title}" ${disabled ? 'disabled' : ''}></button></div>`;
+function toggle(id: string, title: string, sub: string, on: boolean, disabled = false, ico?: IconName) {
+  return `<div class="toggle">${ico ? icon(ico, 'ico tico') : ''}<div class="txt"><b>${title}</b><span>${sub}</span></div><button class="switch" role="switch" data-toggle="${id}" aria-checked="${on}" aria-label="${title}" ${disabled ? 'disabled' : ''}></button></div>`;
 }
 
 function renderPanel() {
@@ -846,7 +848,7 @@ function renderPanel() {
   const overweight = failing.some((c) => c.label.startsWith('Weight'));
   tabsEl.innerHTML = TABS.map(
     (t) =>
-      `<button class="tab ${(t.id === 'rules' && failing.length && !overweight) || (t.id === 'weight' && overweight) ? 'bad' : ''}" role="tab" data-tab="${t.id}" aria-selected="${t.id === tab}"><span class="ico">${t.ico}</span>${t.label}</button>`,
+      `<button class="tab ${(t.id === 'rules' && failing.length && !overweight) || (t.id === 'weight' && overweight) ? 'bad' : ''}" role="tab" data-tab="${t.id}" aria-selected="${t.id === tab}"><span class="ico">${icon(t.ico)}</span>${t.label}</button>`,
   ).join('');
 
   const p = carProperties(design);
@@ -860,7 +862,7 @@ function renderPanel() {
           ? `<button class="choice shape-card" data-act="lab" data-value="shape" aria-pressed="true">${carIcon(design)}My Design</button>`
           : ''
       }</div>
-      <button class="btn btn-small lab-open" data-act="lab" data-value="shape">✏️ ${design.shape === 'custom' ? 'Change my drawing' : 'Draw my own shape'} in the Design Lab</button>
+      <button class="btn btn-small lab-open" data-act="lab" data-value="shape">${icon('pencil')}${design.shape === 'custom' ? 'Change my drawing' : 'Draw my own shape'} in the Design Lab</button>
       <p class="hint" style="margin-top:12px">${bodyOf(design).blurb}</p>
       <p class="hint">Wood left: ${(p.woodG / 28.3495).toFixed(2)} oz</p>`;
   } else if (tab === 'weight') {
@@ -877,7 +879,7 @@ function renderPanel() {
       <div class="balance"><b>Balance point</b>
         <div class="balance-bar"><div class="balance-dot" style="left:${balancePct}%"></div></div>
         ${p.comX.toFixed(2)} in from the nose. ${design.weights.every((w) => w === 0) ? 'Add some weights and watch it move!' : p.comX > 4.5 ? 'Nice! Weight toward the tail helps your car go faster.' : 'Try moving weight toward the tail.'}</div>
-      <div class="actions"><button class="btn btn-small" data-act="autofill">Fill to 5 oz</button><button class="btn btn-small" data-act="clear">Remove all</button></div>`;
+      <div class="actions"><button class="btn btn-small" data-act="autofill">${icon('fill')}Fill to 5 oz</button><button class="btn btn-small" data-act="clear">${icon('empty')}Remove all</button></div>`;
   } else if (tab === 'paint') {
     const have = earned(stats);
     const swatches = (field: 'color' | 'accent') =>
@@ -886,38 +888,38 @@ function renderPanel() {
         const locked = LOCKED_COLORS.has(c) && !have.has(c);
         return `<button class="swatch ${locked ? 'locked' : ''}" style="background:${c}" data-color="${field}" data-value="${c}" aria-pressed="${design[field] === c}" aria-label="${locked ? `Locked: ${u?.how}` : `color ${c}`}" title="${locked ? `🔒 ${u?.how}` : ''}" ${locked ? 'disabled' : ''}></button>`;
       }).join('');
-    html = `<div class="field">Racer name<input data-field="driverName" maxlength="16" value="${esc(design.driverName)}" placeholder="Your name"></div>
-      <div class="field">Car name<input data-field="carName" maxlength="18" value="${esc(design.carName)}" placeholder="Name your car"></div>
+    html = `<div class="field"><span class="flabel">${icon('person')}Racer name</span><input data-field="driverName" maxlength="16" value="${esc(design.driverName)}" placeholder="Your name"></div>
+      <div class="field"><span class="flabel">${icon('tag')}Car name</span><input data-field="carName" maxlength="18" value="${esc(design.carName)}" placeholder="Name your car"></div>
       <p class="hint">Names are saved only on this device.</p>
-      <h3>Racer level</h3><div class="choices">${choice('level', 'young', 'Grades K-3', level === 'young', 'big buttons, read aloud')}${choice('level', 'older', 'Grades 4-8', level === 'older', 'expert tuning, more physics')}</div>
+      <h3>Racer level</h3><div class="choices">${choice('level', 'young', 'Grades K-3', level === 'young', 'big buttons, read aloud', false, 'kidSmall')}${choice('level', 'older', 'Grades 4-8', level === 'older', 'expert tuning, more physics', false, 'kidBig')}</div>
       <h3>Body color</h3><div class="swatches">${swatches('color')}</div>
       <h3>Stripe color</h3><div class="swatches">${swatches('accent')}</div>
       ${
         design.paint
           ? `<h3>Stripes and stickers</h3><p class="hint">This car has a custom paint job from the Design Lab.</p>
-            <div class="actions" style="margin-top:0"><button class="btn btn-small" data-act="lab" data-value="stickers">🎨 Edit in Design Lab</button><button class="btn btn-small" data-act="simplePaint">Use simple paint</button></div>`
+            <div class="actions" style="margin-top:0"><button class="btn btn-small" data-act="lab" data-value="stickers">${icon('brush')}Edit in Design Lab</button><button class="btn btn-small" data-act="simplePaint">${icon('bucket')}Use simple paint</button></div>`
           : `<h3>Decals</h3><div class="choices">${DECALS.map((dc) => {
               const u = UNLOCKS.find((x) => x.value === dc);
               const locked = !!u && !have.has(dc);
-              return choice('decal', dc, (locked ? '🔒 ' : '') + DECAL_LABELS[dc], design.decal === dc, locked ? u!.how : '', locked);
+              return choice('decal', dc, (locked ? '🔒 ' : '') + DECAL_LABELS[dc], design.decal === dc, locked ? u!.how : '', locked, DECAL_ICONS[dc]);
             }).join('')}</div>
-            <button class="btn btn-small lab-open" data-act="lab" data-value="stickers">🎨 More stripes and stickers in the Design Lab</button>`
+            <button class="btn btn-small lab-open" data-act="lab" data-value="stickers">${icon('sticker')}More stripes and stickers in the Design Lab</button>`
       }
       <p class="hint">Win races and try experiments to unlock more paint and decals.</p>
       <h3>Car number</h3><div class="stepper"><button data-num="-1" aria-label="Lower number">−</button><output>${design.number}</output><button data-num="1" aria-label="Higher number">+</button></div>`;
   } else if (tab === 'tune') {
     html = `<h3>Axles</h3><p class="hint">The nails your wheels spin on. Smoother means less friction.</p>
-      <div class="choices">${(Object.keys(AXLE_PREPS) as AxlePrep[]).map((a) => choice('axlePrep', a, AXLE_PREPS[a].label, design.axlePrep === a)).join('')}</div>
-      ${toggle('graphite', 'Graphite', 'A slippery black powder for the axles.', design.graphite)}
+      <div class="choices">${(Object.keys(AXLE_PREPS) as AxlePrep[]).map((a) => choice('axlePrep', a, AXLE_PREPS[a].label, design.axlePrep === a, '', false, AXLE_ICONS[a])).join('')}</div>
+      ${toggle('graphite', 'Graphite', 'A slippery black powder for the axles.', design.graphite, false, 'graphite')}
       ${
         level === 'older'
           ? `<h3>Wheels</h3><div class="choices">${(Object.keys(WHEEL_PREPS) as WheelPrep[])
-              .map((w) => choice('wheelPrep', w, WHEEL_PREPS[w].label, design.wheelPrep === w, '', w === 'lightened' && rules.has('stockWheels')))
+              .map((w) => choice('wheelPrep', w, WHEEL_PREPS[w].label, design.wheelPrep === w, '', w === 'lightened' && rules.has('stockWheels'), WHEEL_ICONS[w]))
               .join('')}</div>
             <h3>Alignment</h3><div class="choices">${(Object.keys(ALIGNMENTS) as Alignment[])
-              .map((a) => choice('alignment', a, ALIGNMENTS[a].label, design.alignment === a, a === 'railRider' ? 'steers gently into the rail' : ''))
+              .map((a) => choice('alignment', a, ALIGNMENTS[a].label, design.alignment === a, a === 'railRider' ? 'steers gently into the rail' : '', false, ALIGN_ICONS[a]))
               .join('')}</div>
-            ${toggle('raisedWheel', 'Raise one front wheel', rules.has('fourWheels') ? 'Not allowed by your pack rules.' : 'Ride on three wheels.', design.raisedWheel, rules.has('fourWheels') && !design.raisedWheel)}`
+            ${toggle('raisedWheel', 'Raise one front wheel', rules.has('fourWheels') ? 'Not allowed by your pack rules.' : 'Ride on three wheels.', design.raisedWheel, rules.has('fourWheels') && !design.raisedWheel, 'raisedWheel')}`
           : `<p class="hint" style="margin-top:14px">Older racers (grades 4-8) can also tune wheels and alignment. Change your level on the Paint tab.</p>`
       }`;
   } else if (tab === 'cars') {
@@ -931,10 +933,10 @@ function renderPanel() {
       ${LOCAL_RULES.map((r) => {
         const c = checks.find((x) => x.label === r.label);
         const bad = c && !c.ok;
-        return toggle('rule:' + r.id, (bad ? '✗ ' : '') + r.label, bad ? c!.detail : r.explain, rules.has(r.id));
+        return toggle('rule:' + r.id, (bad ? '✗ ' : '') + r.label, bad ? c!.detail : r.explain, rules.has(r.id), false, RULE_ICONS[r.id]);
       }).join('')}`;
   }
-  if (level === 'young') html = `<button class="btn btn-small hear" data-hear aria-label="Read it to me">🔊 Hear it</button>` + html;
+  if (level === 'young') html = `<button class="btn btn-small hear" data-hear aria-label="Read it to me">${icon('sound')}Hear it</button>` + html;
   bodyEl.innerHTML = html;
 
   // Weight meter + race button.
@@ -942,9 +944,9 @@ function renderPanel() {
   meterEl.classList.toggle('over', over);
   $('.meter-fill').style.width = `${Math.min(100, (p.massOz / MAX_WEIGHT_OZ) * 100)}%`;
   $('.meter-text').textContent = `${p.massOz.toFixed(2)} / 5.00 oz`;
-  raceBtn.textContent = failing.length ? 'Fix rules' : 'Race!';
+  raceBtn.innerHTML = failing.length ? `${icon('wrench')}Fix rules` : `${icon('flag')}Race!`;
 
-  xrayEl.innerHTML = `<button class="btn btn-small" data-act="xray">${xray ? '🙈 Hide inside' : '🔍 See inside'}</button><button class="btn btn-small" data-act="lab">🎨 Design Lab</button>`;
+  xrayEl.innerHTML = `<button class="btn btn-small" data-act="xray">${xray ? `${icon('eyeClosed')}Hide inside` : `${icon('eye')}See inside`}</button><button class="btn btn-small" data-act="lab">${icon('pencil')}Design Lab</button>`;
 }
 
 const TAB_HINTS: Record<TabId, string> = {
@@ -979,25 +981,25 @@ function renderCarsTab(): string {
       return `<div class="saved ${active ? 'active' : ''}">
         <div class="saved-ico">${carIcon(c.design)}</div>
         <div class="saved-txt"><b>${esc(c.design.carName || 'Unnamed car')}</b><span>${c.best ? 'Best: ' + c.best.toFixed(3) + ' s' : 'Not raced yet'}${active ? ' · on the stand' : ''}</span></div>
-        ${active ? '' : `<button class="btn btn-small" data-load="${c.id}">Load</button>`}
-        <button class="btn btn-small ${confirmDelete === c.id ? 'danger' : ''}" data-del="${c.id}" aria-label="Delete ${esc(c.design.carName)}">${confirmDelete === c.id ? 'Sure?' : '🗑'}</button>
+        ${active ? '' : `<button class="btn btn-small" data-load="${c.id}">${icon('load')}Load</button>`}
+        <button class="btn btn-small ${confirmDelete === c.id ? 'danger' : ''}" data-del="${c.id}" aria-label="Delete ${esc(c.design.carName)}">${confirmDelete === c.id ? `${icon('trash')}Sure?` : icon('trash')}</button>
       </div>`;
     })
     .join('');
   return `<h3>This car</h3>
     <p class="hint">${isSaved ? 'Saved! Changes you make are not saved until you tap Save again.' : cur ? 'You changed this car since you saved it.' : 'This car is not saved yet.'}</p>
     <div class="actions" style="margin-top:0">
-      <button class="btn btn-go btn-small" data-act="save" ${isSaved ? 'disabled' : ''}>💾 ${cur ? 'Save changes' : 'Save car'}</button>
-      <button class="btn btn-small" data-act="saveNew" ${saved.length >= MAX_SAVED ? 'disabled' : ''}>Save as new</button>
-      <button class="btn btn-small" data-act="newCar">✨ Start a new car</button>
+      <button class="btn btn-go btn-small" data-act="save" ${isSaved ? 'disabled' : ''}>${icon('save')}${cur ? 'Save changes' : 'Save car'}</button>
+      <button class="btn btn-small" data-act="saveNew" ${saved.length >= MAX_SAVED ? 'disabled' : ''}>${icon('saveNew')}Save as new</button>
+      <button class="btn btn-small" data-act="newCar">${icon('sparkle')}Start a new car</button>
     </div>
     <h3>Build it for real</h3>
     <p class="hint">Print a real-size cutting guide, paint guide and stickers for your wooden car.</p>
-    <button class="btn btn-small" data-act="lab" data-value="print">🖨️ Print templates</button>
+    <button class="btn btn-small" data-act="lab" data-value="print">${icon('printer')}Print templates</button>
     <h3>Share with a friend</h3>
     <p class="hint">Makes a link with your car's design and name. Your own name is not included.</p>
-    <button class="btn btn-small" data-act="share">🔗 Get share link</button>
-    ${shareUrl ? `<div class="share"><input readonly value="${esc(shareUrl)}" aria-label="Share link" onfocus="this.select()"><button class="btn btn-small" data-act="copy">Copy</button></div>` : ''}
+    <button class="btn btn-small" data-act="share">${icon('link')}Get share link</button>
+    ${shareUrl ? `<div class="share"><input readonly value="${esc(shareUrl)}" aria-label="Share link" onfocus="this.select()"><button class="btn btn-small" data-act="copy">${icon('copy')}Copy</button></div>` : ''}
     <h3>My garage (${saved.length}/${MAX_SAVED})</h3>
     ${list || '<p class="hint">Saved cars show up here.</p>'}`;
 }
@@ -1088,7 +1090,7 @@ function showLab(start: LabTab) {
 
 const muteBtn = $<HTMLButtonElement>('#muteBtn');
 function renderMute() {
-  muteBtn.textContent = isMuted() ? '🔇' : '🔊';
+  muteBtn.innerHTML = icon(isMuted() ? 'mute' : 'sound');
   muteBtn.setAttribute('aria-label', isMuted() ? 'Turn sound on' : 'Turn sound off');
 }
 muteBtn.addEventListener('click', () => {
@@ -1177,7 +1179,7 @@ bodyEl.addEventListener('click', (e) => {
   } else if (ds.act === 'copy') {
     navigator.clipboard?.writeText(shareUrl).then(
       () => {
-        el.textContent = 'Copied!';
+        el.innerHTML = `${icon('check')}Copied!`;
       },
       () => {
         (bodyEl.querySelector('.share input') as HTMLInputElement | null)?.select();
@@ -1210,15 +1212,15 @@ function showWelcome() {
   w.innerHTML = `<div class="card">
     <h2>🏁 Welcome to Derby Lab!</h2>
     <p class="sub">Build a derby car, race it, and find out what makes it fast.</p>
-    <div class="field">What's your racer name?<input id="wName" maxlength="16" placeholder="Your name"></div>
-    <div class="field">Name your car<input id="wCar" maxlength="18" placeholder="Like Thunder Bolt" value="${esc(design.carName)}"></div>
+    <div class="field"><span class="flabel">${icon('person')}What's your racer name?</span><input id="wName" maxlength="16" placeholder="Your name"></div>
+    <div class="field"><span class="flabel">${icon('tag')}Name your car</span><input id="wCar" maxlength="18" placeholder="Like Thunder Bolt" value="${esc(design.carName)}"></div>
     <p class="hint">Names are saved only on this device.</p>
     <div class="field">What grade are you in?</div>
     <div class="choices grade">
-      <button class="choice" data-grade="young" aria-pressed="${level === 'young'}">K to 3rd<small>Big buttons, read aloud</small></button>
-      <button class="choice" data-grade="older" aria-pressed="${level === 'older'}">4th to 8th<small>Expert tuning, more physics</small></button>
+      <button class="choice has-ico" data-grade="young" aria-pressed="${level === 'young'}">${icon('kidSmall', 'ico big')}K to 3rd<small>Big buttons, read aloud</small></button>
+      <button class="choice has-ico" data-grade="older" aria-pressed="${level === 'older'}">${icon('kidBig', 'ico big')}4th to 8th<small>Expert tuning, more physics</small></button>
     </div>
-    <div class="actions"><button class="btn btn-go" id="wGo">Let's build!</button></div></div>`;
+    <div class="actions"><button class="btn btn-go" id="wGo">${icon('hammer')}Let's build!</button></div></div>`;
   w.hidden = false;
   if (firstVisit && !design.driverName) level = 'young';
   w.querySelectorAll<HTMLButtonElement>('[data-grade]').forEach((b) =>
@@ -1251,7 +1253,7 @@ function showSharedCar(car: CarDesign) {
     <div class="shared-preview">${carIcon(car)}</div>
     <p class="sub"><b>${esc(car.carName)}</b> · ${bodyOf(car).label} · ${carProperties(car).massOz.toFixed(2)} oz</p>
     <p class="hint">Add it to your garage to look inside, race it, or change it.</p>
-    <div class="actions"><button class="btn" id="sNo">No thanks</button><button class="btn btn-go" id="sYes">Add to my garage</button></div></div>`;
+    <div class="actions"><button class="btn" id="sNo">${icon('close')}No thanks</button><button class="btn btn-go" id="sYes">${icon('garageAdd')}Add to my garage</button></div></div>`;
   w.hidden = false;
   const clearHash = () => {
     try {
