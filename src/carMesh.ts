@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import {
   CarDesign,
-  SHAPES,
+  bodyOf,
+  widthAt,
+  BLOCK_HEIGHT,
   BODY_LENGTH,
   BODY_WIDTH,
   BODY_BOTTOM,
@@ -14,6 +16,8 @@ import {
   carProperties,
   IN_TO_M,
 } from './car';
+import { sideView, topView, svgToCanvas } from './art';
+import { isLabCar } from './lab';
 
 // Car local frame (meters): origin at the front axle, on the track surface.
 // +x points toward the nose, +y up, z across the car.
@@ -122,75 +126,104 @@ function stripeTexture(color: string, accent: string): THREE.CanvasTexture {
   return tex;
 }
 
-export function buildCarMesh(d: CarDesign): CarMesh {
-  const group = new THREE.Group();
-  const shape = SHAPES[d.shape];
-  const disposables: { dispose(): void }[] = [];
-
-  // Body: side profile extruded across the width.
-  const outline = new THREE.Shape();
-  const n = 60;
-  outline.moveTo(toLocalX(0), BODY_BOTTOM * I);
-  outline.lineTo(toLocalX(BODY_LENGTH), BODY_BOTTOM * I);
-  for (let i = n; i >= 0; i--) {
-    const x = (i / n) * BODY_LENGTH;
-    outline.lineTo(toLocalX(x), (BODY_BOTTOM + shape.profile(x)) * I);
-  }
-  outline.closePath();
-  const bevel = 0.04 * I;
-  const bodyGeo = new THREE.ExtrudeGeometry(outline, {
-    depth: BODY_WIDTH * I - 2 * bevel,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: bevel,
-    bevelSegments: 2,
-    curveSegments: 4,
+/** Paint as a texture drawn from the same SVG the Design Lab shows. Filled with the base color until it loads. */
+function paintTexture(inner: string, viewBox: string, w: number, h: number, base: string): THREE.CanvasTexture {
+  let tex: THREE.CanvasTexture | null = null;
+  const canvas = svgToCanvas(inner, viewBox, w, h, () => {
+    if (tex) tex.needsUpdate = true;
   });
-  bodyGeo.translate(0, 0, -(BODY_WIDTH * I) / 2 + bevel);
-  // Map UVs along the car's length so the stripe texture runs nose to tail.
-  const pos = bodyGeo.attributes.position;
-  const uv = bodyGeo.attributes.uv;
-  for (let i = 0; i < pos.count; i++) {
-    uv.setXY(i, (FRONT_AXLE_X * I - pos.getX(i)) / (BODY_LENGTH * I), (pos.getZ(i) / (BODY_WIDTH * I)) + 0.5);
-  }
-  const stripe = stripeTexture(d.color, d.accent);
-  const bodyMat = new THREE.MeshStandardMaterial({ map: stripe, roughness: 0.35, metalness: 0.1 });
-  const body = new THREE.Mesh(bodyGeo, bodyMat);
-  body.castShadow = true;
-  group.add(body);
-  disposables.push(bodyGeo, bodyMat, stripe);
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = base;
+  g.fillRect(0, 0, w, h);
+  tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
 
-  if (shape.fin) {
-    const finShape = new THREE.Shape();
-    let started = false;
-    const pts: [number, number][] = [];
-    for (let i = 0; i <= n; i++) {
-      const x = (i / n) * BODY_LENGTH;
-      const f = shape.fin(x);
-      if (f > 0.01) pts.push([x, BODY_BOTTOM + shape.profile(x) + f]);
-    }
-    if (pts.length > 1) {
-      const first = pts[0][0];
-      const last = pts[pts.length - 1][0];
-      finShape.moveTo(toLocalX(first), (BODY_BOTTOM + shape.profile(first) - 0.05) * I);
-      for (const [x, y] of pts) {
-        finShape.lineTo(toLocalX(x), y * I);
-        started = true;
+/**
+ * A body lofted from the side and top outlines: four painted faces plus end caps.
+ * Side A (the -z side) shows the nose on the left, like the Design Lab's side view.
+ */
+function buildLabBody(d: CarDesign, mats: THREE.MeshStandardMaterial[], disposables: { dispose(): void }[]): THREE.Mesh {
+  const b = bodyOf(d);
+  const L = BODY_LENGTH;
+  const H = BLOCK_HEIGHT;
+  const W = BODY_WIDTH;
+  const n = 96;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const geo = new THREE.BufferGeometry();
+  let count = 0;
+  type Edge = [number[], number[], number[], number[]];
+  // Each strip is a run of quads between two edges sampled along the car.
+  const strip = (edge: (x: number) => Edge, group: number) => {
+    const start = count;
+    for (let i = 0; i < n; i++) {
+      const [a0, b0, ua0, ub0] = edge((i / n) * L);
+      const [a1, b1, ua1, ub1] = edge(((i + 1) / n) * L);
+      const quad: [number[], number[]][] = [[a0, ua0], [b0, ub0], [b1, ub1], [a0, ua0], [b1, ub1], [a1, ua1]];
+      for (const [p, t] of quad) {
+        pos.push(...p);
+        uv.push(...t);
+        count++;
       }
-      finShape.lineTo(toLocalX(last), (BODY_BOTTOM + shape.profile(last) - 0.05) * I);
-      finShape.closePath();
     }
-    if (started) {
-      const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.12 * I, bevelEnabled: false });
-      finGeo.translate(0, 0, -0.06 * I);
-      const finMat = new THREE.MeshStandardMaterial({ color: d.accent, roughness: 0.4 });
-      const fin = new THREE.Mesh(finGeo, finMat);
-      fin.castShadow = true;
-      group.add(fin);
-      disposables.push(finGeo, finMat);
+    geo.addGroup(start, count - start, group);
+  };
+  const P = (x: number, y: number, z: number) => [toLocalX(x), y * I, z * I];
+  strip((x) => {
+    const h = b.profile(x);
+    const w = widthAt(b, x) / 2;
+    return [P(x, BODY_BOTTOM, -w), P(x, BODY_BOTTOM + h, -w), [x / L, 0], [x / L, h / H]];
+  }, 0);
+  strip((x) => {
+    const h = b.profile(x);
+    const w = widthAt(b, x) / 2;
+    return [P(x, BODY_BOTTOM + h, w), P(x, BODY_BOTTOM, w), [1 - x / L, h / H], [1 - x / L, 0]];
+  }, 1);
+  strip((x) => {
+    const h = b.profile(x);
+    const w = widthAt(b, x) / 2;
+    return [P(x, BODY_BOTTOM + h, -w), P(x, BODY_BOTTOM + h, w), [x / L, 0.5 - w / W], [x / L, 0.5 + w / W]];
+  }, 2);
+  strip((x) => {
+    const w = widthAt(b, x) / 2;
+    return [P(x, BODY_BOTTOM, w), P(x, BODY_BOTTOM, -w), [0, 0], [0, 0]];
+  }, 3);
+  for (const x of [0, L]) {
+    const h = b.profile(x);
+    const w = widthAt(b, x) / 2;
+    const c = [P(x, BODY_BOTTOM, -w), P(x, BODY_BOTTOM + h, -w), P(x, BODY_BOTTOM + h, w), P(x, BODY_BOTTOM, w)];
+    const start = count;
+    for (const k of [0, 1, 2, 0, 2, 3]) {
+      pos.push(...c[k]);
+      uv.push(0, 0);
+      count++;
     }
+    geo.addGroup(start, 6, 3);
   }
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.computeVertexNormals();
 
+  const px = 220; // texture pixels per inch
+  const sideBox = `0 0 ${L} ${H}`;
+  const sideA = paintTexture(sideView(d), sideBox, Math.round(L * px), Math.round(H * px), d.color);
+  const sideB = paintTexture(sideView(d, { sideB: true }), sideBox, Math.round(L * px), Math.round(H * px), d.color);
+  const top = paintTexture(topView(d), `0 ${-W / 2} ${L} ${W}`, Math.round(L * px), Math.round(W * px), d.color);
+  const mk = (map?: THREE.Texture) =>
+    new THREE.MeshStandardMaterial({ map: map ?? null, color: map ? '#ffffff' : d.color, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide });
+  const list = [mk(sideA), mk(sideB), mk(top), mk()];
+  mats.push(...list);
+  disposables.push(geo, sideA, sideB, top, ...list);
+  const mesh = new THREE.Mesh(geo, list);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+function addSimpleDecals(d: CarDesign, group: THREE.Group, disposables: { dispose(): void }[]) {
+  const shape = bodyOf(d);
   // Number roundels on both sides.
   const numTex = numberTexture(d.number, d.color, d.accent);
   const numMat = new THREE.MeshBasicMaterial({ map: numTex, transparent: true });
@@ -226,6 +259,87 @@ export function buildCarMesh(d: CarDesign): CarMesh {
     }
     disposables.push(decalTex, decalMat, decalGeo);
   }
+
+}
+
+export function buildCarMesh(d: CarDesign): CarMesh {
+  const group = new THREE.Group();
+  const shape = bodyOf(d);
+  const disposables: { dispose(): void }[] = [];
+
+  const bodyMats: THREE.MeshStandardMaterial[] = [];
+  let body: THREE.Mesh;
+  if (isLabCar(d)) {
+    body = buildLabBody(d, bodyMats, disposables);
+  } else {
+    // Body: side profile extruded across the width.
+    const outline = new THREE.Shape();
+    const n = 60;
+    outline.moveTo(toLocalX(0), BODY_BOTTOM * I);
+    outline.lineTo(toLocalX(BODY_LENGTH), BODY_BOTTOM * I);
+    for (let i = n; i >= 0; i--) {
+      const x = (i / n) * BODY_LENGTH;
+      outline.lineTo(toLocalX(x), (BODY_BOTTOM + shape.profile(x)) * I);
+    }
+    outline.closePath();
+    const bevel = 0.04 * I;
+    const bodyGeo = new THREE.ExtrudeGeometry(outline, {
+      depth: BODY_WIDTH * I - 2 * bevel,
+      bevelEnabled: true,
+      bevelThickness: bevel,
+      bevelSize: bevel,
+      bevelSegments: 2,
+      curveSegments: 4,
+    });
+    bodyGeo.translate(0, 0, -(BODY_WIDTH * I) / 2 + bevel);
+    // Map UVs along the car's length so the stripe texture runs nose to tail.
+    const pos = bodyGeo.attributes.position;
+    const uv = bodyGeo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, (FRONT_AXLE_X * I - pos.getX(i)) / (BODY_LENGTH * I), (pos.getZ(i) / (BODY_WIDTH * I)) + 0.5);
+    }
+    const stripe = stripeTexture(d.color, d.accent);
+    const bodyMat = new THREE.MeshStandardMaterial({ map: stripe, roughness: 0.35, metalness: 0.1 });
+    body = new THREE.Mesh(bodyGeo, bodyMat);
+    bodyMats.push(bodyMat);
+    body.castShadow = true;
+    disposables.push(bodyGeo, bodyMat, stripe);
+  }
+  group.add(body);
+
+  const n = 60;
+  if (shape.fin) {
+    const finShape = new THREE.Shape();
+    let started = false;
+    const pts: [number, number][] = [];
+    for (let i = 0; i <= n; i++) {
+      const x = (i / n) * BODY_LENGTH;
+      const f = shape.fin(x);
+      if (f > 0.01) pts.push([x, BODY_BOTTOM + shape.profile(x) + f]);
+    }
+    if (pts.length > 1) {
+      const first = pts[0][0];
+      const last = pts[pts.length - 1][0];
+      finShape.moveTo(toLocalX(first), (BODY_BOTTOM + shape.profile(first) - 0.05) * I);
+      for (const [x, y] of pts) {
+        finShape.lineTo(toLocalX(x), y * I);
+        started = true;
+      }
+      finShape.lineTo(toLocalX(last), (BODY_BOTTOM + shape.profile(last) - 0.05) * I);
+      finShape.closePath();
+    }
+    if (started) {
+      const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.12 * I, bevelEnabled: false });
+      finGeo.translate(0, 0, -0.06 * I);
+      const finMat = new THREE.MeshStandardMaterial({ color: d.accent, roughness: 0.4 });
+      const fin = new THREE.Mesh(finGeo, finMat);
+      fin.castShadow = true;
+      group.add(fin);
+      disposables.push(finGeo, finMat);
+    }
+  }
+
+  if (!isLabCar(d)) addSimpleDecals(d, group, disposables);
 
   // Weight chips (tungsten), placed where they really sit inside the body.
   const chipGeo = new THREE.CylinderGeometry(0.3 * I, 0.3 * I, CHIP_H * I * 0.92, 20);
@@ -293,10 +407,12 @@ export function buildCarMesh(d: CarDesign): CarMesh {
     body,
     wheels,
     setXray(on: boolean) {
-      bodyMat.transparent = on;
-      bodyMat.opacity = on ? 0.28 : 1;
-      bodyMat.depthWrite = !on;
-      bodyMat.needsUpdate = true;
+      for (const m of bodyMats) {
+        m.transparent = on;
+        m.opacity = on ? 0.28 : 1;
+        m.depthWrite = !on;
+        m.needsUpdate = true;
+      }
       chips.forEach((c) => (c.visible = on));
       com.visible = on;
     },

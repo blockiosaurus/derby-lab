@@ -8,7 +8,7 @@ export function fillWeight(d: CarDesign, order: number[]): CarDesign {
   while (added) {
     added = false;
     for (const slot of order) {
-      if (out.weights[slot] >= slotCapacity(out.shape, slot)) continue;
+      if (out.weights[slot] >= slotCapacity(out, slot)) continue;
       out.weights[slot]++;
       if (carProperties(out).massOz > MAX_WEIGHT_OZ) {
         out.weights[slot]--;

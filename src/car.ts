@@ -1,7 +1,9 @@
 // The car a kid designs, and everything the physics needs to know about it.
 // Design dimensions are in inches and ounces (what kids and pack rules use).
 
-export type ShapeId = 'block' | 'wedge' | 'lowRacer' | 'rocket' | 'shark';
+export type PresetShape = 'block' | 'wedge' | 'lowRacer' | 'rocket' | 'shark';
+/** 'custom' is a shape the kid drew in the Design Lab (see design.custom). */
+export type ShapeId = PresetShape | 'custom';
 export type AxlePrep = 'stock' | 'sanded' | 'polished';
 export type WheelPrep = 'stock' | 'sanded' | 'lightened';
 export type Alignment = 'straight' | 'railRider';
@@ -33,6 +35,43 @@ export interface CarDesign {
   wheelPrep: WheelPrep;
   alignment: Alignment;
   raisedWheel: boolean;
+  /** A shape drawn in the Design Lab. Used when shape is 'custom'. */
+  custom?: CustomBody;
+  /** A paint job from the Design Lab (stripes and stickers). Replaces the simple stripe and decal. */
+  paint?: Paint;
+}
+
+/** Number of evenly spaced points (every 1/2 in) that describe a drawn shape. */
+export const STATIONS = 15;
+export const BLOCK_HEIGHT = 1.25; // in, the kit block
+
+export interface CustomBody {
+  /** Height of the wood at each station, nose to tail, in inches. */
+  side: number[];
+  /** Width of the wood at each station, nose to tail, in inches. */
+  top: number[];
+}
+
+export type StripeId = 'none' | 'racing' | 'center' | 'side' | 'twoTone' | 'checker';
+export type StickerKind = 'number' | 'name' | 'star' | 'flames' | 'bolt' | 'heart' | 'paw' | 'flag' | 'chevrons' | 'dot';
+
+export interface Sticker {
+  kind: StickerKind;
+  /** 'side' stickers go on both sides of the car; 'top' stickers go on top. */
+  place: 'side' | 'top';
+  /** Center, inches from the nose. */
+  x: number;
+  /** Center: inches above the bottom of the body (side), or across from the centerline (top). */
+  y: number;
+  /** Height in inches. */
+  size: number;
+  color: string;
+  flip: boolean;
+}
+
+export interface Paint {
+  stripe: StripeId;
+  stickers: Sticker[];
 }
 
 export const BODY_LENGTH = 7; // in
@@ -58,6 +97,8 @@ export interface ShapeInfo {
   profile: (x: number) => number;
   /** Optional fin on top (shark/rocket), height at x. Thin, so no mass to speak of. */
   fin?: (x: number) => number;
+  /** Width of the body at x. The kit block is BODY_WIDTH everywhere. */
+  width?: (x: number) => number;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -66,7 +107,7 @@ const smooth = (t: number) => {
   return c * c * (3 - 2 * c);
 };
 
-export const SHAPES: Record<ShapeId, ShapeInfo> = {
+export const SHAPES: Record<PresetShape, ShapeInfo> = {
   block: {
     id: 'block',
     label: 'Classic Block',
@@ -106,6 +147,56 @@ export const SHAPES: Record<ShapeId, ShapeInfo> = {
   },
 };
 
+export const PRESET_IDS = Object.keys(SHAPES) as PresetShape[];
+
+export const stationX = (i: number) => (i * BODY_LENGTH) / (STATIONS - 1);
+
+/** Smooth curve through evenly spaced station values (Catmull-Rom). */
+export function curve(values: number[], x: number): number {
+  const n = values.length;
+  const u = clamp(x / BODY_LENGTH, 0, 1) * (n - 1);
+  const i = Math.min(n - 2, Math.floor(u));
+  const t = u - i;
+  const p0 = values[Math.max(0, i - 1)];
+  const p1 = values[i];
+  const p2 = values[i + 1];
+  const p3 = values[Math.min(n - 1, i + 2)];
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const v = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+  // Never overshoot past the neighbouring points (keeps flat parts flat).
+  return clamp(v, Math.min(p1, p2), Math.max(p1, p2));
+}
+
+/** How hard the front of a drawn car pushes on the air: 0.30 for a needle, 0.55 for the plain block. */
+export function customDrag(c: CustomBody): number {
+  let blunt = 0;
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const x = (i + 0.5) * (0.35 / n);
+    blunt += (curve(c.side, x) * curve(c.top, x)) / (BLOCK_HEIGHT * BODY_WIDTH);
+  }
+  return 0.3 + 0.25 * (blunt / n);
+}
+
+/** The body for a design: one of the preset shapes, or the shape drawn in the Design Lab. */
+export function bodyOf(d: Pick<CarDesign, 'shape' | 'custom'>): ShapeInfo {
+  if (d.shape === 'custom' && d.custom) {
+    const c = d.custom;
+    return {
+      id: 'custom',
+      label: 'My Design',
+      blurb: 'A shape you drew yourself in the Design Lab.',
+      dragCoefficient: customDrag(c),
+      profile: (x) => curve(c.side, x),
+      width: (x) => curve(c.top, x),
+    };
+  }
+  return SHAPES[(d.shape in SHAPES ? d.shape : 'wedge') as PresetShape];
+}
+
+export const widthAt = (b: ShapeInfo, x: number) => (b.width ? b.width(x) : BODY_WIDTH);
+
 export const AXLE_PREPS: Record<AxlePrep, { label: string; mu: number; wobble: number }> = {
   stock: { label: 'Straight from the box', mu: 0.3, wobble: 0.004 },
   sanded: { label: 'Sanded smooth', mu: 0.2, wobble: 0.002 },
@@ -131,8 +222,8 @@ export function slotX(slot: number): number {
 }
 
 /** How many chips fit in a slot, limited by how tall the wood is there. */
-export function slotCapacity(shape: ShapeId, slot: number): number {
-  const h = SHAPES[shape].profile(slotX(slot));
+export function slotCapacity(d: Pick<CarDesign, 'shape' | 'custom'>, slot: number): number {
+  const h = bodyOf(d).profile(slotX(slot));
   return clamp(Math.floor((h - 0.05) / CHIP_HEIGHT), 1, MAX_CHIPS_PER_SLOT);
 }
 
@@ -156,7 +247,7 @@ export interface CarProperties {
 }
 
 export function carProperties(d: CarDesign): CarProperties {
-  const shape = SHAPES[d.shape];
+  const shape = bodyOf(d);
   const n = 140;
   const dx = BODY_LENGTH / n;
   let woodG = 0;
@@ -168,7 +259,7 @@ export function carProperties(d: CarDesign): CarProperties {
     const h = shape.profile(x);
     const fin = shape.fin ? shape.fin(x) : 0;
     maxH = Math.max(maxH, BODY_BOTTOM + h + fin);
-    const g = h * BODY_WIDTH * dx * WOOD_G_PER_CUBIC_IN;
+    const g = h * widthAt(shape, x) * dx * WOOD_G_PER_CUBIC_IN;
     woodG += g;
     mx += g * x;
     mz += g * (BODY_BOTTOM + h / 2);
@@ -188,8 +279,13 @@ export function carProperties(d: CarDesign): CarProperties {
   mz += wheelAxleG * WHEEL_RADIUS;
   const massG = woodG + weightG + wheelAxleG;
 
-  const maxBody = Math.max(...Array.from({ length: 50 }, (_, i) => shape.profile((i / 49) * BODY_LENGTH)));
-  const frontalIn2 = maxBody * BODY_WIDTH + 4 * WHEEL_RADIUS * WHEEL_WIDTH;
+  const frontBody = Math.max(
+    ...Array.from({ length: 50 }, (_, i) => {
+      const x = (i / 49) * BODY_LENGTH;
+      return shape.profile(x) * widthAt(shape, x);
+    }),
+  );
+  const frontalIn2 = frontBody + 4 * WHEEL_RADIUS * WHEEL_WIDTH;
   const axle = AXLE_PREPS[d.axlePrep];
 
   return {

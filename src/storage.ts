@@ -1,4 +1,5 @@
-import { CarDesign, defaultDesign, SHAPES, SLOT_COUNT } from './car';
+import { CarDesign } from './car';
+import { normalizeDesign } from './lab';
 import { LocalRuleId, LOCAL_RULES } from './rules';
 
 // Everything is stored only in this browser (localStorage). Nothing leaves the device.
@@ -26,10 +27,7 @@ function write(key: string, value: unknown) {
 export function loadDesign(): CarDesign | null {
   const d = read<Partial<CarDesign>>(KEY_DESIGN);
   if (!d) return null;
-  const merged = { ...defaultDesign(), ...d };
-  if (!(merged.shape in SHAPES)) merged.shape = 'wedge';
-  if (!Array.isArray(merged.weights) || merged.weights.length !== SLOT_COUNT) merged.weights = defaultDesign().weights;
-  return merged;
+  return normalizeDesign(d);
 }
 
 export function saveDesign(d: CarDesign) {
@@ -93,7 +91,7 @@ export function loadSaved(): SavedCar[] {
   if (!Array.isArray(list)) return [];
   return list
     .filter((c) => c && typeof c.id === 'string' && c.design)
-    .map((c) => ({ ...c, design: { ...defaultDesign(), ...c.design }, best: typeof c.best === 'number' ? c.best : null }));
+    .map((c) => ({ ...c, design: normalizeDesign(c.design), best: typeof c.best === 'number' ? c.best : null }));
 }
 
 export function saveSaved(list: SavedCar[]) {
