@@ -45,6 +45,7 @@ import {
 import { sideView, topView, wheelsSvg, contrast, escXml, stickerSvg } from './art';
 import { buildSheets, printSheets, SheetId } from './print';
 import { UNLOCKS } from './progress';
+import { icon, IconName, shapeIcon, topIcon, stripeIcon } from './icons';
 
 export type LabTab = 'shape' | 'paint' | 'stickers' | 'print';
 
@@ -63,11 +64,11 @@ const W = BODY_WIDTH;
 const SIDE_BOX = { x: -0.3, y: -0.35, w: L + 0.6, h: H + 0.35 + BODY_BOTTOM + 0.15 };
 const TOP_BOX = { x: -0.3, y: -W / 2 - 0.3, w: L + 0.6, h: W + 0.6 };
 
-const TABS: { id: LabTab; label: string; ico: string; hint: string }[] = [
-  { id: 'shape', label: 'Shape', ico: '✏️', hint: 'Drag your finger along the car to draw its shape. Draw the side, then the top!' },
-  { id: 'paint', label: 'Paint', ico: '🖌️', hint: 'Pick your colors and a stripe style.' },
-  { id: 'stickers', label: 'Stickers', ico: '⭐', hint: 'Tap a sticker to add it. Then drag it where you want it.' },
-  { id: 'print', label: 'Print', ico: '🖨️', hint: 'Print real size templates to help you build your real car. Ask a grown-up to help!' },
+const TABS: { id: LabTab; label: string; ico: IconName; hint: string }[] = [
+  { id: 'shape', label: 'Shape', ico: 'pencil', hint: 'Drag your finger along the car to draw its shape. Draw the side, then the top!' },
+  { id: 'paint', label: 'Paint', ico: 'brush', hint: 'Pick your colors and a stripe style.' },
+  { id: 'stickers', label: 'Stickers', ico: 'sticker', hint: 'Tap a sticker to add it. Then drag it where you want it.' },
+  { id: 'print', label: 'Print', ico: 'printer', hint: 'Print real size templates to help you build your real car. Ask a grown-up to help!' },
 ];
 
 const esc = escXml;
@@ -98,9 +99,9 @@ export function openLab(h: LabHost, start: LabTab = 'shape') {
   root.hidden = false;
   root.innerHTML = `<div class="lab-card" role="dialog" aria-label="Design Lab">
     <header class="lab-head">
-      <b class="lab-title">🎨 Design Lab</b>
+      <b class="lab-title">${icon('pencil')}Design Lab</b>
       <nav class="lab-tabs" role="tablist"></nav>
-      <div class="lab-head-btns"><button class="btn btn-small" data-lab="cancel">Cancel</button><button class="btn btn-go btn-small" data-lab="done">✓ Done</button></div>
+      <div class="lab-head-btns"><button class="btn btn-small" data-lab="cancel">${icon('close')}Cancel</button><button class="btn btn-go btn-small" data-lab="done">${icon('check')}Done</button></div>
     </header>
     <div class="lab-main">
       <div class="lab-stage">
@@ -171,10 +172,10 @@ function render() {
 
 function renderTabs() {
   root.querySelector('.lab-tabs')!.innerHTML = TABS.map(
-    (t) => `<button class="tab" role="tab" data-labtab="${t.id}" aria-selected="${t.id === tab}"><span class="ico">${t.ico}</span>${t.label}</button>`,
+    (t) => `<button class="tab" role="tab" data-labtab="${t.id}" aria-selected="${t.id === tab}"><span class="ico">${icon(t.ico)}</span>${t.label}</button>`,
   ).join('');
   const cancel = root.querySelector<HTMLButtonElement>('[data-lab="cancel"]')!;
-  cancel.textContent = confirmCancel ? 'Throw away changes?' : 'Cancel';
+  cancel.innerHTML = confirmCancel ? `${icon('trash')}Throw away changes?` : `${icon('close')}Cancel`;
   cancel.classList.toggle('danger', confirmCancel);
 }
 
@@ -265,16 +266,16 @@ function renderTools() {
   const tools = root.querySelector('.lab-tools')!;
   const young = host.young();
   const hint = TABS.find((t) => t.id === tab)!.hint;
-  let html = `<p class="hint">${young ? `<button class="btn btn-small hear" data-tool="hear" aria-label="Read it to me">🔊</button>` : ''}${hint}</p>`;
+  let html = `<p class="hint">${young ? `<button class="btn btn-small hear" data-tool="hear" aria-label="Read it to me">${icon('sound')}</button>` : ''}${hint}</p>`;
   if (note) html += `<p class="lab-note">${note}</p>`;
   if (tab === 'shape') {
     const finNote = draft.shape !== 'custom' && SHAPES[draft.shape as PresetShape]?.fin ? `<p class="hint">Drawing on a ${SHAPES[draft.shape as PresetShape].label} takes off its fin.</p>` : '';
     html += `${finNote}
-      <div class="actions tight"><button class="btn btn-small" data-tool="undo" ${undo.length ? '' : 'disabled'}>↩ Undo</button><button class="btn btn-small" data-tool="smooth">〰 Smooth</button><button class="btn btn-small" data-tool="reset">Start over</button></div>
+      <div class="actions tight"><button class="btn btn-small" data-tool="undo" ${undo.length ? '' : 'disabled'}>${icon('undo')}Undo</button><button class="btn btn-small" data-tool="smooth">${icon('smooth')}Smooth</button><button class="btn btn-small" data-tool="reset">${icon('block')}Start over</button></div>
       <h3>Start the side from</h3>
-      <div class="choices small">${PRESET_IDS.map((id) => `<button class="choice" data-tool="preset" data-value="${id}">${SHAPES[id].label}</button>`).join('')}</div>
+      <div class="choices small">${PRESET_IDS.map((id) => `<button class="choice shape-card" data-tool="preset" data-value="${id}">${shapeIcon(id, draft.color)}${SHAPES[id].label}</button>`).join('')}</div>
       <h3>Start the top from</h3>
-      <div class="choices small">${TOP_PRESETS.map((t) => `<button class="choice" data-tool="toppreset" data-value="${t.id}">${t.label}</button>`).join('')}</div>
+      <div class="choices small">${TOP_PRESETS.map((t) => `<button class="choice shape-card" data-tool="toppreset" data-value="${t.id}">${topIcon(t.widths, draft.color)}${t.label}</button>`).join('')}</div>
       <div class="lesson lab-learn"><b>💡 Why shape matters</b>
         <p>${
           young
@@ -288,13 +289,13 @@ function renderTools() {
       <h3>Stripe color</h3>${swatches('accent', draft.accent)}
       <h3>Stripes</h3><div class="choices small">${STRIPES.map((s) => {
         const locked = s.id === 'checker' && !got.has('checker');
-        return `<button class="choice" data-tool="stripe" data-value="${s.id}" aria-pressed="${stripe === s.id}" ${locked ? 'disabled' : ''}>${locked ? '🔒 ' : ''}${s.label}${locked ? `<small>${UNLOCKS.find((u) => u.value === 'checker')?.how ?? ''}</small>` : ''}</button>`;
+        return `<button class="choice" data-tool="stripe" data-value="${s.id}" aria-pressed="${stripe === s.id}" ${locked ? 'disabled' : ''}><span class="stripe-ico">${stripeIcon(s.id, draft.color, draft.accent)}</span>${locked ? '🔒 ' : ''}${s.label}${locked ? `<small>${UNLOCKS.find((u) => u.value === 'checker')?.how ?? ''}</small>` : ''}</button>`;
       }).join('')}</div>`;
   } else if (tab === 'stickers') {
     const list = draft.paint?.stickers ?? paintFromSimple(draft).stickers;
     const full = list.length >= MAX_STICKERS;
     html += `<div class="seg" role="group" aria-label="Where new stickers go"><span>Put new stickers on the</span>
-        <button data-tool="placeOn" data-value="side" aria-pressed="${placeOn === 'side'}">Sides</button><button data-tool="placeOn" data-value="top" aria-pressed="${placeOn === 'top'}">Top</button></div>
+        <button data-tool="placeOn" data-value="side" aria-pressed="${placeOn === 'side'}">${icon('carSide')}Sides</button><button data-tool="placeOn" data-value="top" aria-pressed="${placeOn === 'top'}">${icon('carTop')}Top</button></div>
       <div class="sticker-grid">${STICKERS.map((s) => {
         const how = stickerLocked(s.kind);
         return `<button class="sticker-btn" data-tool="add" data-value="${s.kind}" ${how || full ? 'disabled' : ''} title="${how ? '🔒 ' + how : s.label}" aria-label="${how ? `Locked: ${how}` : `Add ${s.label}`}">${stickerThumb(s.kind)}<span>${how ? '🔒 ' : ''}${s.label}</span></button>`;
@@ -304,11 +305,11 @@ function renderTools() {
     if (s) {
       html += `<div class="sel-box"><h3>${stickerInfo(s.kind).label} sticker</h3>
         <div class="actions tight">
-          <button class="btn btn-small" data-tool="size" data-value="-1" ${s.size <= MIN_STICKER ? 'disabled' : ''} aria-label="Smaller">➖ Smaller</button>
-          <button class="btn btn-small" data-tool="size" data-value="1" ${s.size >= MAX_STICKER ? 'disabled' : ''} aria-label="Bigger">➕ Bigger</button>
-          ${s.kind === 'name' || s.kind === 'number' ? '' : `<button class="btn btn-small" data-tool="flip">↔ Flip</button>`}
-          <button class="btn btn-small" data-tool="move">${s.place === 'side' ? '⬆ Move to top' : '⬇ Move to sides'}</button>
-          <button class="btn btn-small danger" data-tool="delete">🗑 Remove</button>
+          <button class="btn btn-small" data-tool="size" data-value="-1" ${s.size <= MIN_STICKER ? 'disabled' : ''} aria-label="Smaller">${icon('smaller')}Smaller</button>
+          <button class="btn btn-small" data-tool="size" data-value="1" ${s.size >= MAX_STICKER ? 'disabled' : ''} aria-label="Bigger">${icon('bigger')}Bigger</button>
+          ${s.kind === 'name' || s.kind === 'number' ? '' : `<button class="btn btn-small" data-tool="flip">${icon('flip')}Flip</button>`}
+          <button class="btn btn-small" data-tool="move">${s.place === 'side' ? `${icon('moveUp')}Move to top` : `${icon('moveDown')}Move to sides`}</button>
+          <button class="btn btn-small danger" data-tool="delete">${icon('trash')}Remove</button>
         </div>
         ${s.kind === 'number' ? `<div class="stepper"><button data-tool="num" data-value="-1" aria-label="Lower number">−</button><output>${draft.number}</output><button data-tool="num" data-value="1" aria-label="Higher number">+</button></div>` : ''}
         ${s.kind === 'name' ? `<div class="field">Car name<input data-tool="carName" maxlength="18" value="${esc(draft.carName)}"></div>` : ''}
@@ -321,11 +322,11 @@ function renderTools() {
     const pages = buildSheets(draft, [...sheets]);
     const hasStickers = (draft.paint ?? paintFromSimple(draft)).stickers.length > 0;
     html += `<div class="print-picks">
-        ${pick('cut', '✂️ Cutting guide', 'Trace the side and top onto your block.')}
-        ${pick('paint', '🖌️ Paint guide', 'Real-size pictures of every side.')}
-        ${hasStickers ? pick('stickers', '⭐ Sticker sheet', 'Print on sticker paper, or glue them on.') : ''}
+        ${pick('cut', 'Cutting guide', 'Trace the side and top onto your block.', 'scissors')}
+        ${pick('paint', 'Paint guide', 'Real-size pictures of every side.', 'brush')}
+        ${hasStickers ? pick('stickers', 'Sticker sheet', 'Print on sticker paper, or glue them on.', 'sticker') : ''}
       </div>
-      <button class="btn btn-go" data-tool="print" ${pages.length ? '' : 'disabled'}>🖨️ Print ${pages.length} page${pages.length === 1 ? '' : 's'}</button>
+      <button class="btn btn-go" data-tool="print" ${pages.length ? '' : 'disabled'}>${icon('printer')}Print ${pages.length} page${pages.length === 1 ? '' : 's'}</button>
       <div class="lesson lab-learn"><b>📏 Real size</b><p>Every page has a ruler. Hold a real ruler next to it. If they don't match, print again with the scale set to <b>100%</b> or <b>Actual size</b> (not "Fit to page").</p>
       <p>${young ? 'A grown-up should do all the sawing and drilling.' : 'Ask a grown-up to do the sawing and drilling. Tip: choose "Save as PDF" in the print window to keep a copy.'}</p></div>
       <div class="print-preview">${pages.map((p) => `<div class="pp-page">${p}</div>`).join('')}</div>`;
@@ -333,8 +334,8 @@ function renderTools() {
   tools.innerHTML = html;
 }
 
-function pick(id: SheetId, title: string, sub: string) {
-  return `<div class="toggle"><div class="txt"><b>${title}</b><span>${sub}</span></div><button class="switch" role="switch" data-tool="sheet" data-value="${id}" aria-checked="${sheets.has(id)}" aria-label="${title}"></button></div>`;
+function pick(id: SheetId, title: string, sub: string, ico: IconName) {
+  return `<div class="toggle">${icon(ico, 'ico tico')}<div class="txt"><b>${title}</b><span>${sub}</span></div><button class="switch" role="switch" data-tool="sheet" data-value="${id}" aria-checked="${sheets.has(id)}" aria-label="${title}"></button></div>`;
 }
 
 function fmtIn(v: number) {

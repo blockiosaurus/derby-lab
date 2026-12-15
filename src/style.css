@@ -325,3 +325,32 @@ input { font: inherit; }
   #printRoot svg { display: block; width: 7.25in; height: 10in; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---------- Picture icons (help pre-readers find their way) ---------- */
+.ico { width: 1.35em; height: 1.35em; flex: none; vertical-align: -0.32em; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4em; }
+.btn-small .ico { width: 1.5em; height: 1.5em; }
+.btn-go .ico, .btn-alt .ico, .btn.danger .ico { background: #fff; border-radius: 50%; padding: 2px; box-sizing: content-box; }
+.btn-icon .ico { width: 30px; height: 30px; }
+.tab .ico { display: flex; align-items: flex-start; }
+.tab .ico svg { width: 28px; height: 28px; }
+.young .tab .ico svg { width: 34px; height: 34px; }
+.choice .ico.big { display: block; width: 38px; height: 38px; margin: 0 auto 4px; }
+.young .choice .ico.big { width: 48px; height: 48px; }
+.choice.has-ico { min-height: 88px; }
+.choices.grade .choice .ico.big { width: 56px; height: 56px; }
+.choices.small .shape-card svg { height: 30px; }
+.stripe-ico svg { display: block; width: 48px; height: 32px; margin: 0 auto 2px; }
+.young .stripe-ico svg { width: 60px; height: 40px; }
+.toggle .tico { width: 38px; height: 38px; }
+.young .toggle .tico { width: 46px; height: 46px; }
+.flabel { display: flex; align-items: center; gap: 6px; }
+.flabel .ico { width: 24px; height: 24px; }
+.young .flabel .ico { width: 30px; height: 30px; }
+.menu-item span { display: flex; }
+.menu-item span svg { width: 44px; height: 44px; }
+.card h2 .ico { margin-right: 8px; }
+.lab-title .ico { margin-right: 6px; }
+.seg button { display: inline-flex; align-items: center; gap: 6px; }
+.seg button .ico { width: 26px; height: 26px; }
+.young .btn-small .ico { width: 1.7em; height: 1.7em; }
