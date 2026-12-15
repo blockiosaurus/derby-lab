@@ -4,6 +4,10 @@ A 3D derby car designer and race simulator for kids in grades K-8. Kids cut a ca
 
 Runs in any modern browser on tablets and laptops (touch and mouse). Names and designs are stored only in the browser.
 
+## Design Lab
+
+The Design Lab (`src/labUi.ts`) lets kids draw their own side and top outlines, pick stripes, and place stickers, then print real-size templates (`src/print.ts`): a cutting guide to trace onto the kit block, a paint guide, and a sticker sheet. Every page has an inch and centimeter ruler and a 1 inch square to check that the printer did not scale the page. Drawn shapes change the car's weight, balance and air drag in the simulation, and they travel in share links.
+
 ## Rules
 
 The simulator follows the general Pinewood Derby car rules (5 oz max, 7 in long, 2-3/4 in wide, kit wheels and axles, dry lubricant only). Common local pack rules, such as "all four wheels touch the track" or "no lightened wheels", are individual toggles on the Rules tab and are off by default.

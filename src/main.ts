@@ -6,7 +6,9 @@ import {
   defaultDesign,
   carProperties,
   SHAPES,
-  ShapeId,
+  PresetShape,
+  PRESET_IDS,
+  bodyOf,
   AXLE_PREPS,
   WHEEL_PREPS,
   ALIGNMENTS,
@@ -36,6 +38,9 @@ import { unlock, setMuted, isMuted, countBeep, gateClack, startRumble, setRumble
 import { confetti } from './confetti';
 import { loadDesign, saveDesign, loadRules, saveRules, loadLevel, saveLevel, loadMuted, saveMuted, loadSaved, saveSaved, loadCurrentId, saveCurrentId, SavedCar, MAX_SAVED } from './storage';
 import { encodeCar, decodeCar } from './share';
+import { carIcon } from './art';
+import { openLab, LabTab } from './labUi';
+import { isLabCar, normalizeDesign } from './lab';
 
 // ---------- State ----------
 let design: CarDesign = loadDesign() ?? defaultDesign();
@@ -444,7 +449,7 @@ let lastTips: Tip[] = [];
 
 function unlockBanner(): string {
   if (!newUnlocks.length) return '';
-  return `<div class="unlock">🎉 <b>You unlocked ${newUnlocks.map((u) => u.label).join(' and ')}!</b> Find ${newUnlocks.length > 1 ? 'them' : 'it'} on the Paint tab.</div>`;
+  return `<div class="unlock">🎉 <b>You unlocked ${newUnlocks.map((u) => u.label).join(' and ')}!</b> Find ${newUnlocks.length > 1 ? 'them' : 'it'} on the Paint tab or in the Design Lab.</div>`;
 }
 
 function showResults() {
@@ -460,7 +465,7 @@ function showResults() {
   const beatPro = !!pro && me.trace.finishTime < pro.trace.finishTime;
   if (!resultsCounted) {
     resultsCounted = true;
-    newUnlocks = bump(stats, { races: 1, wins: place === 0 ? 1 : 0, proBeaten: beatPro ? 1 : 0 });
+    newUnlocks = bump(stats, { races: 1, wins: place === 0 ? 1 : 0, proBeaten: beatPro ? 1 : 0, labRaces: isLabCar(design) ? 1 : 0 });
   }
   const challenge = pro
     ? `<div class="compare ${beatPro ? 'up' : 'down'}"><b>${beatPro ? '🏆 You beat the Pro!' : 'The Pro won this time.'}</b>${
@@ -811,7 +816,7 @@ const xrayEl = $('#xrayToggle');
 const COLORS = PALETTE;
 const DECAL_LABELS: Record<Decal, string> = { none: 'None', stars: 'Stars', flames: 'Flames', bolt: 'Lightning' };
 
-function shapeIcon(id: ShapeId, color = design.color): string {
+function shapeIcon(id: PresetShape, color = design.color): string {
   const s = SHAPES[id];
   const pts: string[] = [];
   const W = 100;
@@ -848,14 +853,19 @@ function renderPanel() {
   let html = '';
   if (tab === 'shape') {
     html = `<h3>Pick a body shape</h3><p class="hint">Every car starts as the same 7 inch block of wood. How will you cut yours?</p>
-      <div class="choices">${(Object.keys(SHAPES) as ShapeId[])
-        .map((id) => `<button class="choice shape-card" data-group="shape" data-value="${id}" aria-pressed="${design.shape === id}">${shapeIcon(id)}${SHAPES[id].label}</button>`)
-        .join('')}</div>
-      <p class="hint" style="margin-top:12px">${SHAPES[design.shape].blurb}</p>
+      <div class="choices">${PRESET_IDS.map(
+        (id) => `<button class="choice shape-card" data-group="shape" data-value="${id}" aria-pressed="${design.shape === id}">${shapeIcon(id)}${SHAPES[id].label}</button>`,
+      ).join('')}${
+        design.shape === 'custom'
+          ? `<button class="choice shape-card" data-act="lab" data-value="shape" aria-pressed="true">${carIcon(design)}My Design</button>`
+          : ''
+      }</div>
+      <button class="btn btn-small lab-open" data-act="lab" data-value="shape">✏️ ${design.shape === 'custom' ? 'Change my drawing' : 'Draw my own shape'} in the Design Lab</button>
+      <p class="hint" style="margin-top:12px">${bodyOf(design).blurb}</p>
       <p class="hint">Wood left: ${(p.woodG / 28.3495).toFixed(2)} oz</p>`;
   } else if (tab === 'weight') {
     const slots = Array.from({ length: SLOT_COUNT }, (_, s) => {
-      const cap = slotCapacity(design.shape, s);
+      const cap = slotCapacity(design, s);
       const n = design.weights[s];
       const chips = Array.from({ length: cap }, (_, k) => `<div class="chip ${k < n ? '' : 'empty'}"></div>`).join('');
       return `<div class="slot"><button class="add" data-slot="${s}" data-d="1" aria-label="Add weight to spot ${s + 1}" ${n >= cap ? 'disabled' : ''}>+</button><div class="stack">${chips}</div><button data-slot="${s}" data-d="-1" aria-label="Remove weight from spot ${s + 1}" ${n <= 0 ? 'disabled' : ''}>−</button><span class="slot-label">${s + 1}</span></div>`;
@@ -882,11 +892,17 @@ function renderPanel() {
       <h3>Racer level</h3><div class="choices">${choice('level', 'young', 'Grades K-3', level === 'young', 'big buttons, read aloud')}${choice('level', 'older', 'Grades 4-8', level === 'older', 'expert tuning, more physics')}</div>
       <h3>Body color</h3><div class="swatches">${swatches('color')}</div>
       <h3>Stripe color</h3><div class="swatches">${swatches('accent')}</div>
-      <h3>Decals</h3><div class="choices">${DECALS.map((dc) => {
-        const u = UNLOCKS.find((x) => x.value === dc);
-        const locked = !!u && !have.has(dc);
-        return choice('decal', dc, (locked ? '🔒 ' : '') + DECAL_LABELS[dc], design.decal === dc, locked ? u!.how : '', locked);
-      }).join('')}</div>
+      ${
+        design.paint
+          ? `<h3>Stripes and stickers</h3><p class="hint">This car has a custom paint job from the Design Lab.</p>
+            <div class="actions" style="margin-top:0"><button class="btn btn-small" data-act="lab" data-value="stickers">🎨 Edit in Design Lab</button><button class="btn btn-small" data-act="simplePaint">Use simple paint</button></div>`
+          : `<h3>Decals</h3><div class="choices">${DECALS.map((dc) => {
+              const u = UNLOCKS.find((x) => x.value === dc);
+              const locked = !!u && !have.has(dc);
+              return choice('decal', dc, (locked ? '🔒 ' : '') + DECAL_LABELS[dc], design.decal === dc, locked ? u!.how : '', locked);
+            }).join('')}</div>
+            <button class="btn btn-small lab-open" data-act="lab" data-value="stickers">🎨 More stripes and stickers in the Design Lab</button>`
+      }
       <p class="hint">Win races and try experiments to unlock more paint and decals.</p>
       <h3>Car number</h3><div class="stepper"><button data-num="-1" aria-label="Lower number">−</button><output>${design.number}</output><button data-num="1" aria-label="Higher number">+</button></div>`;
   } else if (tab === 'tune') {
@@ -928,7 +944,7 @@ function renderPanel() {
   $('.meter-text').textContent = `${p.massOz.toFixed(2)} / 5.00 oz`;
   raceBtn.textContent = failing.length ? 'Fix rules' : 'Race!';
 
-  xrayEl.innerHTML = `<button class="btn btn-small" data-act="xray">${xray ? '🙈 Hide inside' : '🔍 See inside'}</button>`;
+  xrayEl.innerHTML = `<button class="btn btn-small" data-act="xray">${xray ? '🙈 Hide inside' : '🔍 See inside'}</button><button class="btn btn-small" data-act="lab">🎨 Design Lab</button>`;
 }
 
 const TAB_HINTS: Record<TabId, string> = {
@@ -961,7 +977,7 @@ function renderCarsTab(): string {
     .map((c) => {
       const active = c.id === currentId;
       return `<div class="saved ${active ? 'active' : ''}">
-        <div class="saved-ico">${shapeIcon(c.design.shape, c.design.color)}</div>
+        <div class="saved-ico">${carIcon(c.design)}</div>
         <div class="saved-txt"><b>${esc(c.design.carName || 'Unnamed car')}</b><span>${c.best ? 'Best: ' + c.best.toFixed(3) + ' s' : 'Not raced yet'}${active ? ' · on the stand' : ''}</span></div>
         ${active ? '' : `<button class="btn btn-small" data-load="${c.id}">Load</button>`}
         <button class="btn btn-small ${confirmDelete === c.id ? 'danger' : ''}" data-del="${c.id}" aria-label="Delete ${esc(c.design.carName)}">${confirmDelete === c.id ? 'Sure?' : '🗑'}</button>
@@ -975,6 +991,9 @@ function renderCarsTab(): string {
       <button class="btn btn-small" data-act="saveNew" ${saved.length >= MAX_SAVED ? 'disabled' : ''}>Save as new</button>
       <button class="btn btn-small" data-act="newCar">✨ Start a new car</button>
     </div>
+    <h3>Build it for real</h3>
+    <p class="hint">Print a real-size cutting guide, paint guide and stickers for your wooden car.</p>
+    <button class="btn btn-small" data-act="lab" data-value="print">🖨️ Print templates</button>
     <h3>Share with a friend</h3>
     <p class="hint">Makes a link with your car's design and name. Your own name is not included.</p>
     <button class="btn btn-small" data-act="share">🔗 Get share link</button>
@@ -1015,7 +1034,7 @@ function recordBest(time: number) {
 }
 
 function update(change: Partial<CarDesign>) {
-  design = { ...design, ...change };
+  design = normalizeDesign({ ...design, ...change });
   saveDesign(design);
   rebuildGarageCar();
   renderPanel();
@@ -1040,7 +1059,32 @@ tabsEl.addEventListener('click', (e) => {
   bodyEl.scrollTop = 0;
 });
 
-xrayEl.addEventListener('click', () => setXray(!xray));
+xrayEl.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('button');
+  if (!b) return;
+  unlock();
+  if (b.dataset.act === 'lab') showLab(tab === 'paint' ? 'paint' : tab === 'cars' ? 'print' : 'shape');
+  else setXray(!xray);
+});
+
+function showLab(start: LabTab) {
+  unlock();
+  click();
+  openLab(
+    {
+      design: () => design,
+      earned: () => earned(stats),
+      young: () => level === 'young',
+      apply: (d) => {
+        update({ ...d, driverName: design.driverName });
+        shareUrl = '';
+      },
+      say,
+      click,
+    },
+    start,
+  );
+}
 
 const muteBtn = $<HTMLButtonElement>('#muteBtn');
 function renderMute() {
@@ -1069,16 +1113,16 @@ bodyEl.addEventListener('click', (e) => {
   } else if (ds.group) {
     if (ds.group === 'shape') {
       // Keep weights that still fit in the new shape.
-      const shape = ds.value as ShapeId;
-      const weights = design.weights.map((w, s) => Math.min(w, slotCapacity(shape, s)));
-      update({ shape, weights });
+      const shape = ds.value as PresetShape;
+      const weights = design.weights.map((w, s) => Math.min(w, slotCapacity({ shape }, s)));
+      update({ shape, custom: undefined, weights });
     } else {
       update({ [ds.group]: ds.value } as Partial<CarDesign>);
     }
   } else if (ds.slot !== undefined) {
     const s = Number(ds.slot);
     const weights = [...design.weights];
-    weights[s] = Math.max(0, Math.min(slotCapacity(design.shape, s), weights[s] + Number(ds.d)));
+    weights[s] = Math.max(0, Math.min(slotCapacity(design, s), weights[s] + Number(ds.d)));
     update({ weights });
   } else if (ds.color) {
     update({ [ds.color]: ds.value } as Partial<CarDesign>);
@@ -1140,6 +1184,11 @@ bodyEl.addEventListener('click', (e) => {
       },
     );
     return;
+  } else if (ds.act === 'lab') {
+    showLab((ds.value as LabTab) || 'shape');
+    return;
+  } else if (ds.act === 'simplePaint') {
+    update({ paint: undefined });
   } else if (ds.act === 'autofill') {
     update({ weights: fillWeight(design, REAR_FIRST).weights });
   } else if (ds.act === 'clear') {
@@ -1199,8 +1248,8 @@ function showSharedCar(car: CarDesign) {
   const w = $('#welcome');
   w.innerHTML = `<div class="card">
     <h2>🎁 A friend shared a car!</h2>
-    <div class="shared-preview">${shapeIcon(car.shape, car.color)}</div>
-    <p class="sub"><b>${esc(car.carName)}</b> · ${SHAPES[car.shape].label} · ${carProperties(car).massOz.toFixed(2)} oz</p>
+    <div class="shared-preview">${carIcon(car)}</div>
+    <p class="sub"><b>${esc(car.carName)}</b> · ${bodyOf(car).label} · ${carProperties(car).massOz.toFixed(2)} oz</p>
     <p class="hint">Add it to your garage to look inside, race it, or change it.</p>
     <div class="actions"><button class="btn" id="sNo">No thanks</button><button class="btn btn-go" id="sYes">Add to my garage</button></div></div>`;
   w.hidden = false;

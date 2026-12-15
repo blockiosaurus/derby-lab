@@ -6,11 +6,13 @@ export interface Stats {
   proBeaten: number;
   experiments: number;
   tournamentsWon: number;
+  /** Races with a car shaped or painted in the Design Lab. */
+  labRaces: number;
 }
 
 export interface Unlock {
   id: string;
-  kind: 'color' | 'decal';
+  kind: 'color' | 'decal' | 'stripe';
   /** Color hex for colors, decal id for decals. */
   value: string;
   label: string;
@@ -25,12 +27,13 @@ export const UNLOCKS: Unlock[] = [
   { id: 'flames', kind: 'decal', value: 'flames', label: 'Flame decals', how: 'Win 3 races', earned: (s) => s.wins >= 3 },
   { id: 'silver', kind: 'color', value: '#c0c6cf', label: 'Silver paint', how: 'Beat the Pro', earned: (s) => s.proBeaten >= 1 },
   { id: 'bolt', kind: 'decal', value: 'bolt', label: 'Lightning decals', how: 'Win a family tournament', earned: (s) => s.tournamentsWon >= 1 },
+  { id: 'checker', kind: 'stripe', value: 'checker', label: 'Checkered tail stripes', how: 'Race a car from the Design Lab', earned: (s) => s.labRaces >= 1 },
 ];
 
 const KEY = 'derbylab.stats.v1';
 
 export function loadStats(): Stats {
-  const base: Stats = { races: 0, wins: 0, proBeaten: 0, experiments: 0, tournamentsWon: 0 };
+  const base: Stats = { races: 0, wins: 0, proBeaten: 0, experiments: 0, tournamentsWon: 0, labRaces: 0 };
   try {
     const raw = localStorage.getItem(KEY);
     return raw ? { ...base, ...JSON.parse(raw) } : base;
