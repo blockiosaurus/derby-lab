@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Track } from './track';
+import { PACK_NAME } from './pack';
 
 const TRACK_THICK = 0.02;
 const RAIL_W = 0.016;
@@ -85,18 +86,20 @@ function checkerTexture(): THREE.CanvasTexture {
   return t;
 }
 
-function bannerTexture(text: string): THREE.CanvasTexture {
+function bannerTexture(text: string, from = '#ffbe0b', to = '#fb5607'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 96;
   const g = c.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, 512, 0);
-  grad.addColorStop(0, '#ffbe0b');
-  grad.addColorStop(1, '#fb5607');
+  grad.addColorStop(0, from);
+  grad.addColorStop(1, to);
   g.fillStyle = grad;
   g.fillRect(0, 0, 512, 96);
   g.fillStyle = '#fff';
-  g.font = 'bold 64px system-ui, sans-serif';
+  let size = 64;
+  g.font = `bold ${size}px system-ui, sans-serif`;
+  while (size > 30 && g.measureText(text).width > 480) g.font = `bold ${(size -= 2)}px system-ui, sans-serif`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(text, 256, 52);
@@ -179,6 +182,26 @@ export function buildTrackMesh(track: Track): TrackMesh {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.03), postMat);
     post.position.set(sp.x, sp.y + 0.19, side * (half + 0.05));
     group.add(post);
+  }
+
+  // Cheering banners for our home pack along the far side of the track, where the race cameras can see them.
+  const packTex = bannerTexture(`★ GO ${PACK_NAME.toUpperCase()}! ★`, '#1d3c8f', '#3a86ff');
+  const packMat = new THREE.MeshBasicMaterial({ map: packTex, side: THREE.DoubleSide });
+  const packGeo = new THREE.PlaneGeometry(0.75, 0.14);
+  const bz = -(half + 0.14);
+  for (const s of [track.finishS * 0.45, track.finishS - 1.35]) {
+    const p = track.at(s);
+    const sign = new THREE.Mesh(packGeo, packMat);
+    sign.position.set(p.x, p.y + 0.09, bz);
+    sign.rotation.z = -p.angle;
+    group.add(sign);
+    for (const dx of [-0.36, 0.36]) {
+      const q = track.at(s + dx);
+      const h = q.y + 0.04;
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.02, h, 0.02), postMat);
+      post.position.set(q.x, h / 2, bz - 0.012);
+      group.add(post);
+    }
   }
 
   // Start gate: a bar with a pin in each lane that drops when the race starts.

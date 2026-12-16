@@ -38,7 +38,8 @@ import { unlock, setMuted, isMuted, countBeep, gateClack, startRumble, setRumble
 import { confetti } from './confetti';
 import { loadDesign, saveDesign, loadRules, saveRules, loadLevel, saveLevel, loadMuted, saveMuted, loadSaved, saveSaved, loadCurrentId, saveCurrentId, SavedCar, MAX_SAVED } from './storage';
 import { encodeCar, decodeCar } from './share';
-import { carIcon } from './art';
+import { carIcon, packBadge } from './art';
+import { PACK_NAME } from './pack';
 import { icon, IconName, shapeIcon as shapeSilhouette } from './icons';
 import { openLab, LabTab } from './labUi';
 import { isLabCar, normalizeDesign } from './lab';
@@ -1212,6 +1213,7 @@ function showWelcome() {
   w.innerHTML = `<div class="card">
     <h2>🏁 Welcome to Derby Lab!</h2>
     <p class="sub">Build a derby car, race it, and find out what makes it fast.</p>
+    <p class="pack-shout">${packBadge()}<span><b>Go ${PACK_NAME}!</b> Find our pack sticker in the Design Lab.</span></p>
     <div class="field"><span class="flabel">${icon('person')}What's your racer name?</span><input id="wName" maxlength="16" placeholder="Your name"></div>
     <div class="field"><span class="flabel">${icon('tag')}Name your car</span><input id="wCar" maxlength="18" placeholder="Like Thunder Bolt" value="${esc(design.carName)}"></div>
     <p class="hint">Names are saved only on this device.</p>

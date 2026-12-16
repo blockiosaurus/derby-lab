@@ -1,4 +1,5 @@
 // Design Lab rules: what a drawn shape and a paint job may look like, and how to start one.
+import { PACK_NAME } from './pack';
 import {
   CarDesign,
   CustomBody,
@@ -116,9 +117,13 @@ export const STICKERS: StickerInfo[] = [
   { kind: 'star', label: 'Star', directional: false, unlock: 'stars' },
   { kind: 'flames', label: 'Flames', directional: true, unlock: 'flames' },
   { kind: 'bolt', label: 'Lightning', directional: true, unlock: 'bolt' },
+  // New stickers go at the end: share links store a sticker's place in this list.
+  { kind: 'pack', label: PACK_NAME, directional: false },
 ];
 export const STICKER_KINDS = STICKERS.map((s) => s.kind);
 export const stickerInfo = (k: StickerKind) => STICKERS.find((s) => s.kind === k)!;
+/** Stickers with words on them never flip, so the words stay readable. */
+export const isTextSticker = (k: StickerKind) => k === 'name' || k === 'number' || k === 'pack';
 
 export const MIN_STICKER = 0.25;
 export const MAX_STICKER = 2;
@@ -128,6 +133,7 @@ export function stickerAspect(s: Pick<Sticker, 'kind'>, d: Pick<CarDesign, 'carN
   if (s.kind === 'flames') return 2.2;
   if (s.kind === 'chevrons') return 1.6;
   if (s.kind === 'bolt') return 1.9;
+  if (s.kind === 'pack') return 1.6;
   return 1;
 }
 

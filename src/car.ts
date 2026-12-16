@@ -53,7 +53,7 @@ export interface CustomBody {
 }
 
 export type StripeId = 'none' | 'racing' | 'center' | 'side' | 'twoTone' | 'checker';
-export type StickerKind = 'number' | 'name' | 'star' | 'flames' | 'bolt' | 'heart' | 'paw' | 'flag' | 'chevrons' | 'dot';
+export type StickerKind = 'number' | 'name' | 'star' | 'flames' | 'bolt' | 'heart' | 'paw' | 'flag' | 'chevrons' | 'dot' | 'pack';
 
 export interface Sticker {
   kind: StickerKind;
