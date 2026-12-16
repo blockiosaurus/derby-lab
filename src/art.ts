@@ -1,7 +1,8 @@
 // Draws a car's side and top views as SVG, in inches. The same drawing is used for the
 // Design Lab editor, the printed templates, and the paint on the 3D car.
 import { CarDesign, Sticker, ShapeInfo, bodyOf, widthAt, BODY_LENGTH, BLOCK_HEIGHT, BODY_WIDTH, FRONT_AXLE_X, REAR_AXLE_X, WHEEL_RADIUS, BODY_BOTTOM } from './car';
-import { paintFromSimple, stickerBox, stickerAspect, stickerInfo } from './lab';
+import { paintFromSimple, stickerBox, stickerAspect, stickerInfo, isTextSticker } from './lab';
+import { PACK_NUMBER } from './pack';
 
 const L = BODY_LENGTH;
 const H = BLOCK_HEIGHT;
@@ -131,6 +132,15 @@ function artBox(s: Sticker, d: CarDesign): string {
       const inner = c === '#ffbe0b' || c === '#ffffff' ? '#fb5607' : '#ffbe0b';
       return `<path d="${flame}" fill="${c}" stroke="${k}" stroke-width="3" stroke-linejoin="round"/><path d="${flame}" fill="${inner}" transform="translate(10 33) scale(0.62)"/>`;
     }
+    case 'pack': {
+      // A rounded badge: "PACK" between two little stars, with the pack number big underneath.
+      const font = 'font-weight="900" font-family="Arial Black, Arial, Helvetica, sans-serif" text-anchor="middle" dominant-baseline="central"';
+      return `<rect x="4" y="4" width="152" height="92" rx="20" fill="${c}" stroke="${k}" stroke-width="5"/>
+        <rect x="13" y="13" width="134" height="74" rx="13" fill="none" stroke="${k}" stroke-width="2.5" stroke-opacity="0.55"/>
+        <polygon points="${star(31, 32, 9)}" fill="${k}"/><polygon points="${star(129, 32, 9)}" fill="${k}"/>
+        <text x="80" y="32" font-size="25" ${font} fill="${k}">PACK</text>
+        <text x="80" y="65" font-size="44" ${font} fill="${k}">${PACK_NUMBER}</text>`;
+    }
     case 'bolt': {
       const pts = [[20, 70], [200, 30], [180, 62], [380, 20], [300, 70], [500, 64], [160, 112], [190, 82]]
         .map(([x, y]) => `${f((x * bw) / 520)},${f((y * 100) / 128)}`)
@@ -139,6 +149,12 @@ function artBox(s: Sticker, d: CarDesign): string {
     }
   }
   return '';
+}
+
+/** The home pack's badge on its own, for screens outside the car (like the welcome card). */
+export function packBadge(color = '#1d3c8f'): string {
+  const s: Sticker = { kind: 'pack', place: 'side', x: 0, y: 0, size: 1, color, flip: false };
+  return `<svg class="pack-badge" viewBox="0 0 160 100" aria-hidden="true">${artBox(s, { carName: '' } as CarDesign)}</svg>`;
 }
 
 /** A sticker placed with its center at (cx, cy), in inches. */
@@ -151,7 +167,7 @@ export function stickerSvg(s: Sticker, d: CarDesign, cx: number, cy: number, mir
   return `<g transform="translate(${f(cx)} ${f(cy)}) scale(${f(mirror ? -sc : sc)} ${f(sc)}) translate(${f(-bw / 2)} -50)" ${extra}>${box}${artBox(s, d)}</g>`;
 }
 
-const isText = (s: Sticker) => s.kind === 'name' || s.kind === 'number';
+const isText = (s: Sticker) => isTextSticker(s.kind);
 
 /** How a side sticker faces on one side of the car. Side B is the side where the nose points right. */
 export function sideMirror(s: Sticker, sideB: boolean): boolean {

@@ -32,6 +32,7 @@ import {
   STRIPES,
   STICKERS,
   stickerInfo,
+  isTextSticker,
   stickerBox,
   clampSticker,
   paintFromSimple,
@@ -307,7 +308,7 @@ function renderTools() {
         <div class="actions tight">
           <button class="btn btn-small" data-tool="size" data-value="-1" ${s.size <= MIN_STICKER ? 'disabled' : ''} aria-label="Smaller">${icon('smaller')}Smaller</button>
           <button class="btn btn-small" data-tool="size" data-value="1" ${s.size >= MAX_STICKER ? 'disabled' : ''} aria-label="Bigger">${icon('bigger')}Bigger</button>
-          ${s.kind === 'name' || s.kind === 'number' ? '' : `<button class="btn btn-small" data-tool="flip">${icon('flip')}Flip</button>`}
+          ${isTextSticker(s.kind) ? '' : `<button class="btn btn-small" data-tool="flip">${icon('flip')}Flip</button>`}
           <button class="btn btn-small" data-tool="move">${s.place === 'side' ? `${icon('moveUp')}Move to top` : `${icon('moveDown')}Move to sides`}</button>
           <button class="btn btn-small danger" data-tool="delete">${icon('trash')}Remove</button>
         </div>

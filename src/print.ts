@@ -3,7 +3,7 @@
 // Pages are 7.25 x 10 in so they fit inside both Letter and A4 paper with 1/2 in margins.
 import { CarDesign, bodyOf, carProperties, BODY_LENGTH, BLOCK_HEIGHT, BODY_WIDTH, FRONT_AXLE_X, REAR_AXLE_X, SLOT_COUNT, slotX, OZ_TO_G } from './car';
 import { sidePath, topPath, finPath, sideView, topView, stickerSvg, sideMirror, paintOf, escXml } from './art';
-import { stickerBox, COLOR_NAMES, STRIPES, stickerInfo } from './lab';
+import { stickerBox, COLOR_NAMES, STRIPES, stickerInfo, isTextSticker } from './lab';
 
 export const PAGE_W = 7.25;
 export const PAGE_H = 10;
@@ -231,7 +231,7 @@ function stickerPage(d: CarDesign): string | null {
       items.push({ svg: stickerSvg(s, d, 0, 0, sideMirror(s, false)), w, h, label: `${name}: this side` });
       items.push({ svg: stickerSvg(s, d, 0, 0, sideMirror(s, true)), w, h, label: `${name}: other side` });
     } else {
-      items.push({ svg: stickerSvg(s, d, 0, 0, s.flip && s.kind !== 'name' && s.kind !== 'number'), w, h, label: `${name}: top` });
+      items.push({ svg: stickerSvg(s, d, 0, 0, s.flip && !isTextSticker(s.kind)), w, h, label: `${name}: top` });
     }
   }
   let g = header('Sticker sheet', d, 3);

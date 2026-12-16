@@ -4,6 +4,10 @@ A 3D derby car designer and race simulator for kids in grades K-8. Kids cut a ca
 
 Runs in any modern browser on tablets and laptops (touch and mouse). Names and designs are stored only in the browser.
 
+## Pack 678
+
+Derby Lab gives a friendly shout-out to Pack 678, the pack we race with: a Pack 678 sticker in the Design Lab, "Go Pack 678!" banners along the track, and a note on the welcome card. The name lives in `src/pack.ts`. All of the art is original; no official logos are used.
+
 ## Design Lab
 
 The Design Lab (`src/labUi.ts`) lets kids draw their own side and top outlines, pick stripes, and place stickers, then print real-size templates (`src/print.ts`): a cutting guide to trace onto the kit block, a paint guide, and a sticker sheet. Every page has an inch and centimeter ruler and a 1 inch square to check that the printer did not scale the page. Drawn shapes change the car's weight, balance and air drag in the simulation, and they travel in share links.
